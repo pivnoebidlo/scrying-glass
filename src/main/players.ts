@@ -8,6 +8,7 @@ import { refKey, type CardRef, type CardScope } from '../shared/cards';
 import { entryTitle, parseEntry, searchKey, type BuiltinBook, type Entry } from '../shared/compendium';
 import { bookIndex, entryNamesOf, namesInText, publicEntry, sheetText, type BookEntry, type BookIndex } from '../shared/playerbook';
 import { checkAction, lanAddresses, playerCard, playerLive, type PlayerStatus, type PlayerView, type PlayerRoll } from '../shared/players';
+import { applyTap } from '../shared/riddles';
 import type { AppState } from '../shared/types';
 import { allFiles, dirname } from '../shared/vault';
 import { familyOf, importersOf, sheetEntryTypes, systemOf } from '../systems';
@@ -43,6 +44,10 @@ interface Deps {
   roll(who: string, roll: PlayerRoll): void;
   // The status changed: to the windows.
   notify(status: PlayerStatus): void;
+  // The active tile puzzle (set by the GM window via IPC); null if none.
+  puzzleOf(): import('../shared/riddles').ActivePuzzle | null;
+  // Apply a phone tap: update the puzzle play state and rewrite the sketch handout.
+  updatePuzzlePlay(play: import('../shared/riddles').Play): Promise<void>;
 }
 
 let deps: Deps;
@@ -153,6 +158,7 @@ function viewOf(token: string): PlayerView | null {
   const pack = state.vault.systems.find((p) => p.id === card.system);
   const live = playerLive(state.initiative, { scope: link.scope, id: link.id });
   const book = bookOf(card);
+  const ap = deps.puzzleOf();
   return {
     lang: state.vault.lang,
     card: playerCard(card),
@@ -163,6 +169,7 @@ function viewOf(token: string): PlayerView | null {
     usage: state.players.used[card.id] ?? {},
     entries: book.names,
     conditions: (live?.conditions ?? []).filter((c) => conditionEntry(book, card.system, c)),
+    puzzle: ap ? { grid: ap.grid, play: ap.play } : null,
   };
 }
 
@@ -186,7 +193,11 @@ async function actOn(token: string, raw: unknown): Promise<boolean> {
   const action = checkAction(raw, sheet);
   if (!action) return false;
   if (action.type === 'roll') deps.roll(card.name, action);
-  else if (action.type === 'reset') await deps.dispatch('reset', { card: card.id, keys: sheet.resets[action.id] });
+  else if (action.type === 'puzzle') {
+    const ap = deps.puzzleOf();
+    if (!ap) return false;
+    await deps.updatePuzzlePlay(applyTap(ap.grid, ap.play, action.cell));
+  } else if (action.type === 'reset') await deps.dispatch('reset', { card: card.id, keys: sheet.resets[action.id] });
   else await deps.dispatch('setUsed', { card: card.id, key: action.key, used: action.used });
   return true;
 }

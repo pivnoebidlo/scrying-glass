@@ -23,7 +23,7 @@ export const NO_RESOURCES: SheetResources = { limits: {}, resets: {} };
 // A key → the value now; none — the sheet's own.
 export type PlayerUsage = Record<string, number>;
 
-export type PlayerAction = { type: 'use'; key: string; used: number } | { type: 'reset'; id: string } | PlayerRoll;
+export type PlayerAction = { type: 'use'; key: string; used: number } | { type: 'reset'; id: string } | { type: 'puzzle'; cell: number } | PlayerRoll;
 
 // A roll made on a phone, for the GM's log: words and numbers to show, nothing the app acts on.
 export interface PlayerRoll {
@@ -48,6 +48,10 @@ export function rollAction(what: string, total: string | number, detail?: string
 export function checkAction(raw: unknown, sheet: SheetResources): PlayerAction | null {
   if (!raw || typeof raw !== 'object') return null;
   const a = raw as Record<string, unknown>;
+  if (a['type'] === 'puzzle') {
+    if (typeof a['cell'] !== 'number' || !Number.isInteger(a['cell']) || a['cell'] < 0) return null;
+    return { type: 'puzzle', cell: a['cell'] };
+  }
   if (a['type'] === 'roll') {
     if (typeof a['what'] !== 'string' || !line(a['what'], ROLL_WHAT) || !line(a['total'], ROLL_TOTAL)) return null;
     const tone = a['tone'] === 'good' || a['tone'] === 'bad' ? a['tone'] : undefined;
@@ -96,6 +100,8 @@ export interface PlayerView {
   entries: string[];
   // The conditions on the character that have one.
   conditions: string[];
+  // An active tile puzzle shown to the players (set by the GM in the riddle tool).
+  puzzle: { grid: import('./riddles').MosaicGrid; play: import('./riddles').Play } | null;
 }
 
 // The card as a player may see it. A list of what goes, not of what is removed: a new field of a card stays home

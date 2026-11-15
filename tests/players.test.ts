@@ -223,7 +223,7 @@ describe('addresses on the table\'s network', () => {
 
 describe('the server', () => {
   let server: PlayerServer;
-  const view = (hp: number): PlayerView => ({ lang: 'en', card: playerCard(card), portrait: null, live: { hp, maxHp: 20, conditions: [], down: false, round: 0, turn: false }, usage: {}, entries: ['Shield'], conditions: [] });
+  const view = (hp: number): PlayerView => ({ lang: 'en', card: playerCard(card), portrait: null, live: { hp, maxHp: 20, conditions: [], down: false, round: 0, turn: false }, usage: {}, entries: ['Shield'], conditions: [], puzzle: null });
   let current: PlayerView | null;
   const acted: unknown[] = [];
 

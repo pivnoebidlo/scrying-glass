@@ -87,6 +87,15 @@
     return st === 'done' ? t('riddles.pathDone') : st === 'wrong' ? t('riddles.pathWrong') : t('riddles.pathPlay');
   });
   const tone = $derived(/!$/.test(status) ? 'good' : status === t('riddles.mosaicWrong') || status === t('riddles.pathWrong') ? 'bad' : '');
+  // Keep the main process in sync so phones can interact with the puzzle.
+  $effect(() => {
+    const grid = p?.grid ?? null;
+    const path = riddles.handout;
+    const play = $state.snapshot(riddles.play) as Play | null;
+    if (grid && path) void window.api.setActivePuzzle({ grid, play: play ?? {}, handout: path });
+    else void window.api.setActivePuzzle(null);
+  });
+
   async function setPlay(play: Play | null) {
     riddles.play = play;
     save();

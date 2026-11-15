@@ -30,6 +30,7 @@ import { canThumb, pruneThumbs, thumbnail } from './thumbs';
 import { initPlayers, playersChanged, playerStatus, renewPlayer, setPlayersOn, stopPlayers } from './players';
 import { createNote, readNote, renameNote, writeNote } from './notes';
 import { createSketch, readSketch, renameSketch, writeSketch } from './sketches';
+import { mosaicSketch, type ActivePuzzle, type Play } from '../shared/riddles';
 import type { Sketch } from '../shared/sketch';
 import { builtinEntries, entries, resetBuiltinEntries, watchLibraryCompendium } from './compendium';
 import { generatorFiles } from './generators';
@@ -2256,6 +2257,7 @@ app.whenReady().then(async () => {
   loadSystemPacks(settings.library ?? defaultLibrary());
   stateById['vault'] = vaultState();
   initCards(settings.library ?? defaultLibrary());
+  let activePuzzle: ActivePuzzle | null = null;
   initPlayers({
     file: path.join(app.getPath('userData'), 'players.json'),
     root: path.join(__dirname, '../renderer'),
@@ -2268,6 +2270,17 @@ app.whenReady().then(async () => {
     notify: (status) => {
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send('players:status', status);
     },
+    puzzleOf: () => activePuzzle,
+    updatePuzzlePlay: async (play: Play) => {
+      if (!activePuzzle) return;
+      activePuzzle = { ...activePuzzle, play };
+      const sketch = mosaicSketch(activePuzzle.grid, false, play);
+      writeSketch(resolveInVault, activePuzzle.handout, sketch);
+      await afterNoteWrite();
+    },
+  });
+  ipcMain.handle('riddles:setActive', (_e, data: ActivePuzzle | null) => {
+    activePuzzle = data;
   });
   setTableCards(getCard);
   onCardsChanged(() => {

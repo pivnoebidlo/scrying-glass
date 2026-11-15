@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import type { Card } from '../../shared/cards';
   import { afterReset, hpShare, type PlayerAction, type PlayerRoll, type PlayerUsage, type PlayerView } from '../../shared/players';
+  import PuzzlePanel from './PuzzlePanel.svelte';
   import { setNameIndex } from '../../shared/nameindex';
   import { registerPacks, sheetResources } from '../../systems/packs';
   import { sheetOf } from '../../systems/sheets';
@@ -145,6 +146,9 @@
         {#if live.conditions.length}<ul>{#each live.conditions as c (c)}<li>{#if view.conditions.includes(c)}<button onclick={() => peekEntry(c)}>{c}</button>{:else}{c}{/if}</li>{/each}</ul>{/if}
         {#if live.round}<small>{t('pl.page.round', { round: live.round })}</small>{/if}
       </section>
+    {/if}
+    {#if view.puzzle}
+      <PuzzlePanel grid={view.puzzle.grid} play={view.puzzle.play} onTap={(cell) => void act({ type: 'puzzle', cell }, view!.usage)} />
     {/if}
     {#if Sheet}<div class="sheet"><Sheet card={view.card} /></div>{/if}
     <LastRoll send={(roll) => void tell(roll)} />

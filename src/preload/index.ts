@@ -62,6 +62,7 @@ const api: Api = {
   createSketch: (folder, title, sketch) => ipcRenderer.invoke('sketches:create', { folder, title, sketch }),
   addMapImage: (folder, title, data, cover) => ipcRenderer.invoke('maps:addImage', { folder, title, data, cover }),
   renameSketch: (path, title) => ipcRenderer.invoke('sketches:rename', { path, title }),
+  setActivePuzzle: (data) => ipcRenderer.invoke('riddles:setActive', data),
   listMapDrafts: () => ipcRenderer.invoke('mapdrafts:list'),
   readMapDraft: (path) => ipcRenderer.invoke('mapdrafts:read', path),
   writeMapDraft: (path, draft) => ipcRenderer.invoke('mapdrafts:write', { path, draft }),
