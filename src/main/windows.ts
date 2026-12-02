@@ -2,10 +2,10 @@
 import { t } from '../shared/i18n';
 import { app, BrowserWindow, screen, type WebPreferences } from 'electron';
 import * as path from 'node:path';
-import type { DisplayInfo, DisplayRole, DisplayTargets, WindowFrame } from '../shared/api';
+import type { AdditionalDisplayContent, DisplayInfo, DisplayTargets, WindowFrame } from '../shared/api';
 
 let controlWindow: BrowserWindow | null = null;
-const playerWindows = new Set<BrowserWindow>();
+const playerWindows = new Map<number, BrowserWindow>();
 let targets: DisplayTargets | null = null;
 
 export const getControlWindow = () => controlWindow;
@@ -18,15 +18,15 @@ const webPreferences: WebPreferences = {
 };
 
 // В разработке страницы отдаёт dev-сервер Vite, в собранном приложении они лежат рядом.
-function loadPage(win: BrowserWindow, page: 'control' | 'display', role?: DisplayRole) {
+function loadPage(win: BrowserWindow, page: 'control' | 'display', id?: number) {
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devUrl) win.loadURL(`${devUrl}/${page}/index.html${role ? `?role=${role}` : ''}`);
-  else win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`), { query: role ? { role } : {} });
+  if (!app.isPackaged && devUrl) win.loadURL(`${devUrl}/${page}/index.html${id === undefined ? '' : `?id=${id}`}`);
+  else win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`), { query: id === undefined ? {} : { id: String(id) } });
 }
 
 function notifyDisplayStatus() {
-  if (controlWindow && !controlWindow.isDestroyed()) {
-    controlWindow.webContents.send('display:status', targets);
+  for (const win of [controlWindow, ...playerWindows.values()]) {
+    if (win && !win.isDestroyed()) win.webContents.send('display:status', targets);
   }
 }
 
@@ -85,32 +85,54 @@ export function listDisplays(): DisplayInfo[] {
   }));
 }
 
+function closePlayerWindow(id: number) {
+  const win = playerWindows.get(id);
+  playerWindows.delete(id);
+  if (win && !win.isDestroyed()) win.close();
+}
+
 export function closeDisplay() {
-  const windows = [...playerWindows];
-  playerWindows.clear();
   targets = null;
-  for (const win of windows) if (!win.isDestroyed()) win.close();
+  for (const id of playerWindows.keys()) closePlayerWindow(id);
   notifyDisplayStatus();
 }
 
-export function openDisplay(displayId: number, mapId?: number) {
-  const displays = screen.getAllDisplays();
-  const scene = displays.find((d) => d.id === displayId);
-  const maps = displays.find((d) => d.id === mapId);
-  if (!scene || (mapId !== undefined && (!maps || maps.id === scene.id))) return;
-  closeDisplay();
-  try {
-    createPlayerWindow(scene, maps ? 'scene' : 'combined');
-    if (maps) createPlayerWindow(maps, 'maps');
-    targets = { scene: scene.id, maps: maps?.id ?? null };
-    notifyDisplayStatus();
-  } catch (error) {
-    closeDisplay();
-    throw error;
-  }
+function detachAdditionalDisplay() {
+  if (!targets || targets.additional === null) return;
+  const id = targets.additional;
+  targets = { ...targets, additional: null };
+  closePlayerWindow(id);
+  notifyDisplayStatus();
 }
 
-function createPlayerWindow(target: Electron.Display, role: DisplayRole) {
+export function openDisplay(id: number, additionalId?: number, content?: AdditionalDisplayContent) {
+  const displays = screen.getAllDisplays();
+  const main = displays.find((d) => d.id === id);
+  const additional = displays.find((d) => d.id === additionalId);
+  if (!main || (additionalId !== undefined && (!additional || displays.length < 3 || id === additionalId || !content))) return;
+  if (content !== undefined && content !== 'maps' && content !== 'handouts') return;
+
+  // Keep windows on displays that are still in use, including when their content changes.
+  const next = additional ? [main, additional] : [main];
+  const opened: number[] = [];
+  try {
+    for (const display of next) {
+      if (playerWindows.has(display.id)) continue;
+      createPlayerWindow(display);
+      opened.push(display.id);
+    }
+  } catch (error) {
+    for (const id of opened) closePlayerWindow(id);
+    throw error;
+  }
+  targets = { main: id, additional: additional?.id ?? null, content: content ?? null };
+  for (const id of playerWindows.keys()) {
+    if (id !== targets.main && id !== targets.additional) closePlayerWindow(id);
+  }
+  notifyDisplayStatus();
+}
+
+function createPlayerWindow(target: Electron.Display) {
   // Если выбран тот же экран, где окно управления, открываем обычное окно-превью.
   const controlDisplay = controlWindow ? screen.getDisplayMatching(controlWindow.getBounds()) : null;
   const fullscreen = !(controlDisplay && controlDisplay.id === target.id);
@@ -123,11 +145,9 @@ function createPlayerWindow(target: Electron.Display, role: DisplayRole) {
       ? { x: b.x, y: b.y, width: b.width, height: b.height, frame: false, show: false, backgroundColor: '#000000', webPreferences: displayPrefs }
       : { x: b.x + 100, y: b.y + 100, width: 960, height: 540, title: t('core.preview'), show: false, backgroundColor: '#000000', webPreferences: displayPrefs }
   );
-  playerWindows.add(win);
-
-  loadPage(win, 'display', role);
+  playerWindows.set(target.id, win);
   win.once('ready-to-show', () => {
-    if (!playerWindows.has(win)) return;
+    if (playerWindows.get(target.id) !== win) return;
     win.show();
     if (fullscreen) {
       if (process.platform === 'darwin') win.setSimpleFullScreen(true);
@@ -135,8 +155,12 @@ function createPlayerWindow(target: Electron.Display, role: DisplayRole) {
     }
   });
   win.on('closed', () => {
-    if (playerWindows.delete(win)) closeDisplay();
+    if (playerWindows.get(target.id) !== win) return;
+    playerWindows.delete(target.id);
+    if (targets?.main === target.id) closeDisplay();
+    else if (targets?.additional === target.id) detachAdditionalDisplay();
   });
+  loadPage(win, 'display', target.id);
 }
 
 export function watchDisplays() {
@@ -146,7 +170,8 @@ export function watchDisplays() {
   screen.on('display-added', refresh);
   screen.on('display-metrics-changed', refresh);
   screen.on('display-removed', (_event, display) => {
-    if (targets && (display.id === targets.scene || display.id === targets.maps)) closeDisplay();
+    if (targets?.main === display.id) closeDisplay();
+    else if (targets?.additional === display.id || screen.getAllDisplays().length < 3) detachAdditionalDisplay();
     refresh();
   });
 }

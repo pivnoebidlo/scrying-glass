@@ -28,10 +28,13 @@ export interface TitleBarSetting {
   now: WindowFrame;
 }
 
-export type DisplayRole = 'combined' | 'scene' | 'maps';
+export type AdditionalDisplayContent = 'maps' | 'handouts';
+
 export interface DisplayTargets {
-  scene: number;
-  maps: number | null;
+  main: number;
+  additional: number | null;
+  // Retained when the additional display disconnects, until the GM restores the layer or reassigns it.
+  content: AdditionalDisplayContent | null;
 }
 
 export interface DisplayInfo {
@@ -367,7 +370,7 @@ export interface Api {
   listDisplays(): Promise<DisplayInfo[]>;
   onDisplaysChanged(cb: () => void): void;
 
-  openDisplay(id: number, maps?: number): Promise<void>;
+  openDisplay(id: number, additional?: number, content?: AdditionalDisplayContent): Promise<void>;
   closeDisplay(): Promise<void>;
   getDisplayStatus(): Promise<DisplayTargets | null>;
   onDisplayStatus(cb: (targets: DisplayTargets | null) => void): void;

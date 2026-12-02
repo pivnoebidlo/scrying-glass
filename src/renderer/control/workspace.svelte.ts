@@ -1,5 +1,6 @@
 // Раскладка окна управления: открытые вкладки, боковая панель, настройки. Живёт только в окне,
 // в ядро не попадает. Вкладки и боковая панель запоминаются между запусками.
+import type { AdditionalDisplayContent } from '../../shared/api';
 import type { ModuleId } from '../../shared/types';
 import { moduleId } from '../../shared/oldstate';
 import { controlContributions } from '../lib/registry';
@@ -15,7 +16,9 @@ interface Saved {
   sidebarOpen: boolean;
   panelOpen: boolean;
   displayId: number | null;
-  mapDisplayId: number | null;
+  additionalDisplayId: number | null;
+  additionalContent: AdditionalDisplayContent;
+  mapDisplayId?: number;
   screenClosed: string[];
 }
 
@@ -40,7 +43,8 @@ class Workspace {
   settingsSection = $state<string>('');
   // Экран, выбранный для игроков (null — подобрать автоматически).
   displayId = $state<number | null>(null);
-  mapDisplayId = $state<number | null>(null);
+  additionalDisplayId = $state<number | null>(null);
+  additionalContent = $state<AdditionalDisplayContent>('maps');
   // Блоки правой панели «Экран игроков», которые мастер свернул (пустые блоки свёрнуты и так).
   screenClosed = $state<string[]>([]);
 
@@ -52,7 +56,8 @@ class Workspace {
     this.sidebarOpen = s.sidebarOpen ?? true;
     this.panelOpen = s.panelOpen ?? true;
     this.displayId = s.displayId ?? null;
-    this.mapDisplayId = s.mapDisplayId ?? null;
+    this.additionalDisplayId = s.additionalDisplayId ?? s.mapDisplayId ?? null;
+    this.additionalContent = s.additionalContent === 'handouts' ? 'handouts' : 'maps';
     this.screenClosed = (s.screenClosed ?? []).map(moduleId);
 
     // При первом запуске открываем первый модуль.
@@ -63,39 +68,63 @@ class Workspace {
   // Выбранный экран, если он подключён; иначе неосновной (проектор / телевизор), иначе любой.
   get display() {
     const list = store.displays;
-    return list.find((d) => d.id === (store.displayTargets?.scene ?? this.displayId)) ?? list.find((d) => !d.primary) ?? list[0] ?? null;
+    return list.find((d) => d.id === (store.displayTargets?.main ?? this.displayId)) ?? list.find((d) => !d.primary) ?? list[0] ?? null;
   }
 
-  get mapDisplay() {
-    const id = store.displayTargets ? store.displayTargets.maps : this.mapDisplayId;
+  get additionalDisplay() {
+    const id = store.displayTargets ? store.displayTargets.additional
+      : store.displays.length >= 3 ? this.additionalDisplayId : null;
     return store.displays.find((d) => d.id === id && d.id !== this.display?.id) ?? null;
   }
 
-  assignMonitor(role: 'scene' | 'maps', id: number | null) {
+  get routedContent() {
+    if (store.displayTargets) return store.displayTargets.content;
+    return this.additionalDisplay ? this.additionalContent : null;
+  }
+
+  assignMainDisplay(id: number) {
     const current = this.display;
     if (!current) return;
-    let scene = current.id;
-    let maps = this.mapDisplay?.id ?? null;
-    if (role === 'scene' && id !== null) {
-      if (id === maps) maps = scene;
-      scene = id;
-    } else {
-      maps = id;
-      if (maps === scene) {
-        const others = store.displays.filter((d) => d.id !== maps);
-        const replacement = this.mapDisplay ?? others.find((d) => !d.primary) ?? others[0];
-        if (!replacement) return;
-        scene = replacement.id;
-      }
+    let additional = this.additionalDisplay?.id;
+    if (additional === id) {
+      additional = current.id;
+      this.additionalDisplayId = additional;
     }
-    this.displayId = scene;
-    this.mapDisplayId = maps;
-    if (store.displayOpen) return window.api.openDisplay(scene, maps ?? undefined);
+    this.displayId = id;
+    if (store.displayOpen) return window.api.openDisplay(id, additional, this.routedContent ?? undefined);
+  }
+
+  assignAdditionalDisplay(id: number | null) {
+    if (id === null) return this.showOnMainDisplay();
+    const current = this.display;
+    if (!current || store.displays.length < 3) return;
+    let main = current.id;
+    if (main === id) {
+      const others = store.displays.filter((d) => d.id !== id);
+      main = this.additionalDisplay?.id ?? (others.find((d) => !d.primary) ?? others[0])!.id;
+    }
+    this.displayId = main;
+    this.additionalDisplayId = id;
+    if (store.displayOpen) return window.api.openDisplay(main, id, this.additionalContent);
+  }
+
+  assignAdditionalContent(content: AdditionalDisplayContent) {
+    this.additionalContent = content;
+    if (store.displayOpen && this.display && this.additionalDisplay) {
+      return window.api.openDisplay(this.display.id, this.additionalDisplay.id, content);
+    }
+  }
+
+  showOnMainDisplay() {
+    this.additionalDisplayId = null;
+    if (store.displayOpen && this.display) return window.api.openDisplay(this.display.id);
   }
 
   toggleDisplay() {
     if (store.displayOpen) return window.api.closeDisplay();
-    if (this.display) return window.api.openDisplay(this.display.id, this.mapDisplay?.id);
+    if (this.display) {
+      return window.api.openDisplay(this.display.id, this.additionalDisplay?.id, this.routedContent ?? undefined);
+    }
   }
 
   // Клик по модулю в полосе слева: показать его панель и вкладку. Повторный клик сворачивает панель.
@@ -147,7 +176,8 @@ class Workspace {
       sidebarOpen: this.sidebarOpen,
       panelOpen: this.panelOpen,
       displayId: this.displayId,
-      mapDisplayId: this.mapDisplayId,
+      additionalDisplayId: this.additionalDisplayId,
+      additionalContent: this.additionalContent,
       screenClosed: this.screenClosed,
     };
     try {
@@ -161,7 +191,7 @@ class Workspace {
 export const workspace = new Workspace();
 provideNav({
   openTab: (id) => workspace.openTab(id),
-  mapDisplay: () => workspace.mapDisplay ?? workspace.display,
+  mapDisplay: () => (workspace.routedContent === 'maps' ? workspace.additionalDisplay : null) ?? workspace.display,
   openSettings: (section) => {
     workspace.settingsSection = section;
     workspace.settingsOpen = true;

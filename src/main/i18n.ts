@@ -107,7 +107,7 @@ export const en = {
   'core.trash.button': "Move to trash",
   'core.trash.how': "You can restore it in Files → Trash.",
   'core.trash.howOff': "The trash is off in settings (Files): deleting cannot be undone.",
-  'core.screen': "Screen {n} ({w}×{h})",
+  'core.screen': "Display {n} ({w}×{h})",
   'core.primary': " — primary",
   'core.preview': "Scrying Glass — player screen (preview)",
   'core.menu.about': "About Scrying Glass",

@@ -67,11 +67,12 @@ export async function connect(opts: { displays?: boolean } = {}) {
   window.api.onState(apply);
   apply(await window.api.getState());
 
+  window.api.onDisplayStatus((targets) => (store.displayTargets = targets));
+  store.displayTargets = await window.api.getDisplayStatus();
+
   if (opts.displays) {
     const refresh = async () => (store.displays = await window.api.listDisplays());
     window.api.onDisplaysChanged(refresh);
-    window.api.onDisplayStatus((open) => (store.displayTargets = open));
     await refresh();
-    store.displayTargets = await window.api.getDisplayStatus();
   }
 }

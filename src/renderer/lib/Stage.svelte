@@ -1,12 +1,11 @@
 <!-- Сцена экрана игроков: слои модулей + затемнение. Используется и в окне игроков, и в превью. -->
 <script lang="ts">
+  import type { AdditionalDisplayContent } from '../../shared/api';
   import type { AppState } from '../../shared/types';
   import { displayContributions } from './registry';
 
-  import type { DisplayRole } from '../../shared/api';
-
-  let { app, role = 'combined' }: { app: AppState; role?: DisplayRole } = $props();
-  const layers = $derived(displayContributions.filter((c) => role === 'combined' || (role === 'maps') === (c.id === 'maps')));
+  let { app, content = null, additional = false }: { app: AppState; content?: AdditionalDisplayContent | null; additional?: boolean } = $props();
+  const layers = $derived(displayContributions.filter((c) => additional ? c.id === content : c.id !== content));
 </script>
 
 <div class="stage">

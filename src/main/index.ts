@@ -67,7 +67,7 @@ import { isReleaseUrl, type UpdateSettings } from '../shared/updates';
 import {
   closeDisplay, createControlWindow, getControlWindow, getDisplayTargets, listDisplays, openDisplay, recreateControlWindow, TITLE_HEIGHT, watchDisplays,
 } from './windows';
-import type { TitleBarSetting, WindowFrame } from '../shared/api';
+import type { AdditionalDisplayContent, TitleBarSetting, WindowFrame } from '../shared/api';
 
 // Внутри ядра модули обрабатываются одинаково, без привязки к конкретным типам.
 type AnyModule = ModuleDef<string, any, Record<string, Action<any>>>;
@@ -2246,7 +2246,7 @@ ipcMain.handle('cards:chooseLibrary', async (_event, { reset }: { reset?: boolea
 });
 
 ipcMain.handle('displays:list', () => listDisplays());
-ipcMain.handle('display:open', (_event, id: number, maps?: number) => openDisplay(id, maps));
+ipcMain.handle('display:open', (_event, id: number, additional?: number, content?: AdditionalDisplayContent) => openDisplay(id, additional, content));
 ipcMain.handle('display:close', () => closeDisplay());
 ipcMain.handle('display:status', () => getDisplayTargets());
 

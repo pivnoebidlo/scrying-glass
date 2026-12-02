@@ -3,10 +3,10 @@
 **English** · [Русский](README.ru.md)
 
 A game master's screen for tabletop sessions (D&D 5e, Fate Core, Mausritter and Forged in the Dark). The GM has a control window; the players see a
-second monitor with portraits, backgrounds, maps with fog of war, handouts and the initiative tracker. On top of
+second display with portraits, backgrounds, maps with fog of war, handouts and the initiative tracker. On top of
 that: music and ambience, scenes, a compendium, a GM journal and a bestiary with character sheets.
 
-With three monitors, choose the player monitor and a separate **Map monitor** in the **Player screen** panel, then click **Open**. The map, fog of war and tokens appear on the map monitor. Portraits, backgrounds and other player content appear on the player monitor. Both previews follow play, and blackout affects both monitors. You can reassign monitors during play. Choosing the current player monitor for maps moves the other content to another monitor. To return to one output, choose **Same as player monitor**.
+With three connected displays, the **Player display** panel offers an **Additional display**. Choose a display and what to show on it: **Maps** (including fog of war and tokens) or **Handouts** (such as images, notes and character sheets). Other content stays on the main player display. The panel previews both outputs, and you can change the assignment and content during play. Blackout covers both displays. When the additional display disconnects, the main display keeps showing its content. Use **Show on main display** to bring the paused content back.
 
 On launch the app checks whether a new version is out (it asks GitHub and sends nothing else): if so, a banner at the
 top of the window offers "Download" / "Skip this version". Turn it off in ⌘, → General → Updates, where "Check now" is too.
@@ -17,7 +17,7 @@ translation for it, otherwise English). The language switches at once, without a
 own look. The tab bar is the window's title bar, as in Obsidian (drag the window by its empty space): on in macOS,
 a beta in Windows and Linux, where the system buttons go to the top right corner — ⌘, → General → Tabs in the title
 bar (works at once). Over the side panel — search (⌘K), the roll log, the trash (with the number of items) and "Hide"; with the panel hidden, "Show" stands at the start of the tab
-bar. At its right end — the list of all tabs with whole titles. The player screen title shows its status (a dot: closed,
+bar. At its right end — the list of all tabs with whole titles. The Player display title shows its status (a dot: closed,
 open, blacked out) with quick "Open / Close" and "Black out", and "Hide": the hidden panel leaves its dot and
 "Show" at the end of the tab bar. The built-in compendium
 and the Fate compendium exist in both languages and follow the interface language.

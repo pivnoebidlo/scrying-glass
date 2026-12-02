@@ -2,7 +2,7 @@
      пустой блок (на экране от модуля ничего нет) свёрнут в одну строку «Карты · нет», его можно развернуть. -->
 <script lang="ts">
   import { ChevronDown, ChevronRight, Monitor, MonitorOff, Moon, PanelRightClose, Sun } from '@lucide/svelte';
-  import type { DisplayInfo, DisplayRole } from '../../shared/api';
+  import type { DisplayInfo } from '../../shared/api';
   import ScreenStatus from './ScreenStatus.svelte';
   import Stage from '../lib/Stage.svelte';
   import { controlContributions } from '../lib/registry';
@@ -12,7 +12,10 @@
   import { t } from '../lib/i18n.svelte';
 
   const display = $derived(workspace.display);
-  const mapDisplay = $derived(workspace.mapDisplay);
+  const additionalDisplay = $derived(workspace.additionalDisplay);
+  const content = $derived(workspace.routedContent);
+  const suspended = $derived(store.displayTargets?.content && store.displayTargets.additional === null
+    ? store.displayTargets.content : null);
   const widgets = controlContributions.filter((c) => c.screen);
 
   // Пустые блоки, которые развернули (только до перезапуска).
@@ -23,7 +26,6 @@
     if (empty) peek = peek.includes(id) ? without(peek, id) : [...peek, id];
     else workspace.screenClosed = workspace.screenClosed.includes(id) ? without(workspace.screenClosed, id) : [...workspace.screenClosed, id];
   }
-
 </script>
 
 <aside class="panel">
@@ -40,36 +42,51 @@
   <div class="scroll">
 
   <div class="section">
-    {#snippet preview(target: DisplayInfo | null, role: DisplayRole)}
+    {#snippet preview(target: DisplayInfo | null, additional = false)}
       <div class="preview" style:aspect-ratio={target ? `${target.width} / ${target.height}` : '16 / 9'} class:closed={!store.displayOpen}>
-        <div class="stage-box" inert><Stage app={store.state} {role} /></div>
+        <div class="stage-box" inert><Stage app={store.state} {content} {additional} /></div>
         {#if !store.displayOpen}
           <div class="closed-label">{t('screen.closed')}</div>
         {/if}
       </div>
     {/snippet}
 
-    {#snippet monitorName(d: DisplayInfo, i: number)}
+    {#snippet displayName(d: DisplayInfo, i: number)}
       {d.label ? `${d.label} · ${d.width}×${d.height}` : t('core.screen', { n: i + 1, w: d.width, h: d.height })}{d.primary ? t('core.primary') : ''}
     {/snippet}
 
-    <label for="scene-monitor">{t('screen.sceneMonitor')}</label>
-    <select id="scene-monitor" value={display?.id ?? ''}
-      onchange={(e) => workspace.assignMonitor('scene', Number(e.currentTarget.value))}>
+    <select aria-label={t('screen.display')} value={display?.id ?? ''}
+      onchange={(e) => workspace.assignMainDisplay(Number(e.currentTarget.value))}>
       {#each store.displays as d, i (d.id)}
-        <option value={d.id}>{@render monitorName(d, i)}</option>
+        <option value={d.id}>{@render displayName(d, i)}</option>
       {/each}
     </select>
-    {@render preview(display, mapDisplay ? 'scene' : 'combined')}
+    {@render preview(display)}
 
-    <label for="map-monitor">{t('screen.mapMonitor')}</label>
-    <select id="map-monitor" value={mapDisplay?.id ?? ''} onchange={(e) => workspace.assignMonitor('maps', e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}>
-      <option value="">{t('screen.sameMonitor')}</option>
-      {#each store.displays as d, i (d.id)}
-        <option value={d.id} disabled={store.displays.length === 1}>{@render monitorName(d, i)}</option>
-      {/each}
-    </select>
-    {#if mapDisplay}{@render preview(mapDisplay, 'maps')}{/if}
+    {#if store.displays.length >= 3}
+      <label for="additional-display">{t('screen.additionalDisplay')}</label>
+      <select id="additional-display" value={additionalDisplay?.id ?? ''} onchange={(e) => workspace.assignAdditionalDisplay(e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}>
+        <option value="">{t('screen.additionalOff')}</option>
+        {#each store.displays as d, i (d.id)}
+          <option value={d.id}>{@render displayName(d, i)}</option>
+        {/each}
+      </select>
+      {#if additionalDisplay}
+        <label for="additional-content">{t('screen.additionalContent')}</label>
+        <select id="additional-content" value={content ?? workspace.additionalContent}
+          onchange={(e) => workspace.assignAdditionalContent(e.currentTarget.value === 'handouts' ? 'handouts' : 'maps')}>
+          <option value="maps">{t('module.maps')}</option>
+          <option value="handouts">{t('module.handouts')}</option>
+        </select>
+        {@render preview(additionalDisplay, true)}
+      {/if}
+    {/if}
+    {#if suspended}
+      <div class="additional-notice">
+        <p>{t(suspended === 'maps' ? 'screen.mapsSuspended' : 'screen.handoutsSuspended')}</p>
+        <button class="btn" onclick={() => workspace.showOnMainDisplay()}>{t('screen.showOnMain')}</button>
+      </div>
+    {/if}
 
     <div class="row">
       <button class="btn" class:primary={!store.displayOpen} onclick={() => workspace.toggleDisplay()} disabled={!display}>
@@ -233,6 +250,12 @@
     background: rgba(0, 0, 0, 0.7);
     color: #c8c8c8;
     font-size: 11px;
+  }
+  .additional-notice {
+    color: var(--text-muted);
+  }
+  .additional-notice p {
+    margin: 0 0 6px;
   }
   .row {
     display: flex;
