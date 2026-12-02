@@ -2,13 +2,14 @@
 import { t } from '../shared/i18n';
 import { app, BrowserWindow, screen, type WebPreferences } from 'electron';
 import * as path from 'node:path';
-import type { DisplayInfo, WindowFrame } from '../shared/api';
+import type { DisplayInfo, DisplayRole, DisplayTargets, WindowFrame } from '../shared/api';
 
 let controlWindow: BrowserWindow | null = null;
-let displayWindow: BrowserWindow | null = null;
+const playerWindows = new Set<BrowserWindow>();
+let targets: DisplayTargets | null = null;
 
 export const getControlWindow = () => controlWindow;
-export const isDisplayOpen = () => !!displayWindow;
+export const getDisplayTargets = () => targets;
 
 const webPreferences: WebPreferences = {
   preload: path.join(__dirname, '../preload/index.js'),
@@ -17,15 +18,15 @@ const webPreferences: WebPreferences = {
 };
 
 // В разработке страницы отдаёт dev-сервер Vite, в собранном приложении они лежат рядом.
-function loadPage(win: BrowserWindow, page: 'control' | 'display') {
+function loadPage(win: BrowserWindow, page: 'control' | 'display', role?: DisplayRole) {
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devUrl) win.loadURL(`${devUrl}/${page}/index.html`);
-  else win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`));
+  if (!app.isPackaged && devUrl) win.loadURL(`${devUrl}/${page}/index.html${role ? `?role=${role}` : ''}`);
+  else win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`), { query: role ? { role } : {} });
 }
 
 function notifyDisplayStatus() {
   if (controlWindow && !controlWindow.isDestroyed()) {
-    controlWindow.webContents.send('display:status', !!displayWindow);
+    controlWindow.webContents.send('display:status', targets);
   }
 }
 
@@ -75,27 +76,41 @@ export function recreateControlWindow(frame: WindowFrame, overlay: { color: stri
 
 export function listDisplays(): DisplayInfo[] {
   const primaryId = screen.getPrimaryDisplay().id;
-  return screen.getAllDisplays().map((d, i) => ({
+  return screen.getAllDisplays().map((d) => ({
     id: d.id,
     primary: d.id === primaryId,
     width: d.size.width,
     height: d.size.height,
-    label: t('core.screen', { n: i + 1, w: d.size.width, h: d.size.height }) + (d.id === primaryId ? t('core.primary') : ''),
+    label: d.label,
   }));
 }
 
 export function closeDisplay() {
-  if (displayWindow && !displayWindow.isDestroyed()) displayWindow.close();
-  displayWindow = null;
+  const windows = [...playerWindows];
+  playerWindows.clear();
+  targets = null;
+  for (const win of windows) if (!win.isDestroyed()) win.close();
   notifyDisplayStatus();
 }
 
-export function openDisplay(displayId: number) {
-  closeDisplay();
-
+export function openDisplay(displayId: number, mapId?: number) {
   const displays = screen.getAllDisplays();
-  const target = displays.find((d) => d.id === displayId) || displays[0]!;
+  const scene = displays.find((d) => d.id === displayId);
+  const maps = displays.find((d) => d.id === mapId);
+  if (!scene || (mapId !== undefined && (!maps || maps.id === scene.id))) return;
+  closeDisplay();
+  try {
+    createPlayerWindow(scene, maps ? 'scene' : 'combined');
+    if (maps) createPlayerWindow(maps, 'maps');
+    targets = { scene: scene.id, maps: maps?.id ?? null };
+    notifyDisplayStatus();
+  } catch (error) {
+    closeDisplay();
+    throw error;
+  }
+}
 
+function createPlayerWindow(target: Electron.Display, role: DisplayRole) {
   // Если выбран тот же экран, где окно управления, открываем обычное окно-превью.
   const controlDisplay = controlWindow ? screen.getDisplayMatching(controlWindow.getBounds()) : null;
   const fullscreen = !(controlDisplay && controlDisplay.id === target.id);
@@ -108,10 +123,11 @@ export function openDisplay(displayId: number) {
       ? { x: b.x, y: b.y, width: b.width, height: b.height, frame: false, show: false, backgroundColor: '#000000', webPreferences: displayPrefs }
       : { x: b.x + 100, y: b.y + 100, width: 960, height: 540, title: t('core.preview'), show: false, backgroundColor: '#000000', webPreferences: displayPrefs }
   );
-  displayWindow = win;
+  playerWindows.add(win);
 
-  loadPage(win, 'display');
+  loadPage(win, 'display', role);
   win.once('ready-to-show', () => {
+    if (!playerWindows.has(win)) return;
     win.show();
     if (fullscreen) {
       if (process.platform === 'darwin') win.setSimpleFullScreen(true);
@@ -119,10 +135,8 @@ export function openDisplay(displayId: number) {
     }
   });
   win.on('closed', () => {
-    if (displayWindow === win) displayWindow = null;
-    notifyDisplayStatus();
+    if (playerWindows.delete(win)) closeDisplay();
   });
-  notifyDisplayStatus();
 }
 
 export function watchDisplays() {
@@ -130,5 +144,9 @@ export function watchDisplays() {
     if (controlWindow && !controlWindow.isDestroyed()) controlWindow.webContents.send('displays:changed');
   };
   screen.on('display-added', refresh);
-  screen.on('display-removed', refresh);
+  screen.on('display-metrics-changed', refresh);
+  screen.on('display-removed', (_event, display) => {
+    if (targets && (display.id === targets.scene || display.id === targets.maps)) closeDisplay();
+    refresh();
+  });
 }

@@ -15,6 +15,7 @@ interface Saved {
   sidebarOpen: boolean;
   panelOpen: boolean;
   displayId: number | null;
+  mapDisplayId: number | null;
   screenClosed: string[];
 }
 
@@ -39,6 +40,7 @@ class Workspace {
   settingsSection = $state<string>('');
   // Экран, выбранный для игроков (null — подобрать автоматически).
   displayId = $state<number | null>(null);
+  mapDisplayId = $state<number | null>(null);
   // Блоки правой панели «Экран игроков», которые мастер свернул (пустые блоки свёрнуты и так).
   screenClosed = $state<string[]>([]);
 
@@ -50,6 +52,7 @@ class Workspace {
     this.sidebarOpen = s.sidebarOpen ?? true;
     this.panelOpen = s.panelOpen ?? true;
     this.displayId = s.displayId ?? null;
+    this.mapDisplayId = s.mapDisplayId ?? null;
     this.screenClosed = (s.screenClosed ?? []).map(moduleId);
 
     // При первом запуске открываем первый модуль.
@@ -60,7 +63,39 @@ class Workspace {
   // Выбранный экран, если он подключён; иначе неосновной (проектор / телевизор), иначе любой.
   get display() {
     const list = store.displays;
-    return list.find((d) => d.id === this.displayId) ?? list.find((d) => !d.primary) ?? list[0] ?? null;
+    return list.find((d) => d.id === (store.displayTargets?.scene ?? this.displayId)) ?? list.find((d) => !d.primary) ?? list[0] ?? null;
+  }
+
+  get mapDisplay() {
+    const id = store.displayTargets ? store.displayTargets.maps : this.mapDisplayId;
+    return store.displays.find((d) => d.id === id && d.id !== this.display?.id) ?? null;
+  }
+
+  assignMonitor(role: 'scene' | 'maps', id: number | null) {
+    const current = this.display;
+    if (!current) return;
+    let scene = current.id;
+    let maps = this.mapDisplay?.id ?? null;
+    if (role === 'scene' && id !== null) {
+      if (id === maps) maps = scene;
+      scene = id;
+    } else {
+      maps = id;
+      if (maps === scene) {
+        const others = store.displays.filter((d) => d.id !== maps);
+        const replacement = this.mapDisplay ?? others.find((d) => !d.primary) ?? others[0];
+        if (!replacement) return;
+        scene = replacement.id;
+      }
+    }
+    this.displayId = scene;
+    this.mapDisplayId = maps;
+    if (store.displayOpen) return window.api.openDisplay(scene, maps ?? undefined);
+  }
+
+  toggleDisplay() {
+    if (store.displayOpen) return window.api.closeDisplay();
+    if (this.display) return window.api.openDisplay(this.display.id, this.mapDisplay?.id);
   }
 
   // Клик по модулю в полосе слева: показать его панель и вкладку. Повторный клик сворачивает панель.
@@ -112,6 +147,7 @@ class Workspace {
       sidebarOpen: this.sidebarOpen,
       panelOpen: this.panelOpen,
       displayId: this.displayId,
+      mapDisplayId: this.mapDisplayId,
       screenClosed: this.screenClosed,
     };
     try {
@@ -125,7 +161,7 @@ class Workspace {
 export const workspace = new Workspace();
 provideNav({
   openTab: (id) => workspace.openTab(id),
-  display: () => workspace.display,
+  mapDisplay: () => workspace.mapDisplay ?? workspace.display,
   openSettings: (section) => {
     workspace.settingsSection = section;
     workspace.settingsOpen = true;

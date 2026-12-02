@@ -65,7 +65,7 @@ import { addSource, adminBlocked, adminDismiss, adminRemove, adminReports, admin
 import { ID_RE, OFFICIAL_AUTHOR, sourceOf, type BestiaryMark, type Need, type RepoEntry, type RepoProgress } from '../shared/repo';
 import { isReleaseUrl, type UpdateSettings } from '../shared/updates';
 import {
-  closeDisplay, createControlWindow, getControlWindow, isDisplayOpen, listDisplays, openDisplay, recreateControlWindow, TITLE_HEIGHT, watchDisplays,
+  closeDisplay, createControlWindow, getControlWindow, getDisplayTargets, listDisplays, openDisplay, recreateControlWindow, TITLE_HEIGHT, watchDisplays,
 } from './windows';
 import type { TitleBarSetting, WindowFrame } from '../shared/api';
 
@@ -2246,9 +2246,9 @@ ipcMain.handle('cards:chooseLibrary', async (_event, { reset }: { reset?: boolea
 });
 
 ipcMain.handle('displays:list', () => listDisplays());
-ipcMain.handle('display:open', (_event, id: number) => openDisplay(id));
+ipcMain.handle('display:open', (_event, id: number, maps?: number) => openDisplay(id, maps));
 ipcMain.handle('display:close', () => closeDisplay());
-ipcMain.handle('display:status', () => isDisplayOpen());
+ipcMain.handle('display:status', () => getDisplayTargets());
 
 // ---------- Запуск ----------
 app.whenReady().then(async () => {

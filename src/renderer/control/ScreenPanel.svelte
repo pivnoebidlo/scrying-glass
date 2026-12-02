@@ -2,6 +2,7 @@
      пустой блок (на экране от модуля ничего нет) свёрнут в одну строку «Карты · нет», его можно развернуть. -->
 <script lang="ts">
   import { ChevronDown, ChevronRight, Monitor, MonitorOff, Moon, PanelRightClose, Sun } from '@lucide/svelte';
+  import type { DisplayInfo, DisplayRole } from '../../shared/api';
   import ScreenStatus from './ScreenStatus.svelte';
   import Stage from '../lib/Stage.svelte';
   import { controlContributions } from '../lib/registry';
@@ -11,7 +12,7 @@
   import { t } from '../lib/i18n.svelte';
 
   const display = $derived(workspace.display);
-  const ratio = $derived(display ? `${display.width} / ${display.height}` : '16 / 9');
+  const mapDisplay = $derived(workspace.mapDisplay);
   const widgets = controlContributions.filter((c) => c.screen);
 
   // Пустые блоки, которые развернули (только до перезапуска).
@@ -23,10 +24,6 @@
     else workspace.screenClosed = workspace.screenClosed.includes(id) ? without(workspace.screenClosed, id) : [...workspace.screenClosed, id];
   }
 
-  function toggleDisplay() {
-    if (store.displayOpen) window.api.closeDisplay();
-    else if (display) window.api.openDisplay(display.id);
-  }
 </script>
 
 <aside class="panel">
@@ -43,29 +40,39 @@
   <div class="scroll">
 
   <div class="section">
-    <div class="preview" style:aspect-ratio={ratio} class:closed={!store.displayOpen}>
-      <div class="stage-box" inert>
-        <Stage app={store.state} />
+    {#snippet preview(target: DisplayInfo | null, role: DisplayRole)}
+      <div class="preview" style:aspect-ratio={target ? `${target.width} / ${target.height}` : '16 / 9'} class:closed={!store.displayOpen}>
+        <div class="stage-box" inert><Stage app={store.state} {role} /></div>
+        {#if !store.displayOpen}
+          <div class="closed-label">{t('screen.closed')}</div>
+        {/if}
       </div>
-      {#if !store.displayOpen}
-        <div class="closed-label">{t('screen.closed')}</div>
-      {/if}
-    </div>
+    {/snippet}
 
-    <select
-      value={display ? String(display.id) : ''}
-      onchange={(e) => (workspace.displayId = Number(e.currentTarget.value))}
-      disabled={store.displayOpen}
-      title={store.displayOpen ? t('screen.closeToPick') : ''}
-    >
+    {#snippet monitorName(d: DisplayInfo, i: number)}
+      {d.label ? `${d.label} · ${d.width}×${d.height}` : t('core.screen', { n: i + 1, w: d.width, h: d.height })}{d.primary ? t('core.primary') : ''}
+    {/snippet}
+
+    <label for="scene-monitor">{t('screen.sceneMonitor')}</label>
+    <select id="scene-monitor" value={display?.id ?? ''}
+      onchange={(e) => workspace.assignMonitor('scene', Number(e.currentTarget.value))}>
       {#each store.displays as d, i (d.id)}
-        <!-- The label is built here, not in the core: it follows the interface language. -->
-        <option value={String(d.id)}>{t('core.screen', { n: i + 1, w: d.width, h: d.height })}{d.primary ? t('core.primary') : ''}</option>
+        <option value={d.id}>{@render monitorName(d, i)}</option>
       {/each}
     </select>
+    {@render preview(display, mapDisplay ? 'scene' : 'combined')}
+
+    <label for="map-monitor">{t('screen.mapMonitor')}</label>
+    <select id="map-monitor" value={mapDisplay?.id ?? ''} onchange={(e) => workspace.assignMonitor('maps', e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}>
+      <option value="">{t('screen.sameMonitor')}</option>
+      {#each store.displays as d, i (d.id)}
+        <option value={d.id} disabled={store.displays.length === 1}>{@render monitorName(d, i)}</option>
+      {/each}
+    </select>
+    {#if mapDisplay}{@render preview(mapDisplay, 'maps')}{/if}
 
     <div class="row">
-      <button class="btn" class:primary={!store.displayOpen} onclick={toggleDisplay} disabled={!display}>
+      <button class="btn" class:primary={!store.displayOpen} onclick={() => workspace.toggleDisplay()} disabled={!display}>
         {#if store.displayOpen}
           <MonitorOff size={14} /> {t('screen.closeScreen')}
         {:else}

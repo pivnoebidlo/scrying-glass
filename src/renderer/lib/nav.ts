@@ -9,17 +9,17 @@ export type SettingsSection = ModuleId | 'general' | 'hotkeys' | 'about';
 
 interface Nav {
   openTab(id: ModuleId): void;
-  display(): DisplayInfo | null;
+  mapDisplay(): DisplayInfo | null;
   // Open the settings window on a module's section or a section of the shell.
   openSettings(section: SettingsSection): void;
   closeSettings(): void;
 }
 
-let impl: Nav = { openTab: () => {}, display: () => null, openSettings: () => {}, closeSettings: () => {} };
+let impl: Nav = { openTab: () => {}, mapDisplay: () => null, openSettings: () => {}, closeSettings: () => {} };
 
 export const openTab = (id: ModuleId) => impl.openTab(id);
-// Экран игроков, выбранный в правой панели (размеры нужны, например, чтобы показать, что видят игроки).
-export const playerDisplay = () => impl.display();
+// The map editor frames the view using the monitor that actually shows the map.
+export const mapDisplay = () => impl.mapDisplay();
 export const openSettings = (section: SettingsSection) => impl.openSettings(section);
 export const closeSettings = () => impl.closeSettings();
 export const provideNav = (nav: Nav) => (impl = nav);

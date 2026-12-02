@@ -1,6 +1,6 @@
 // Состояние окна: копия состояния ядра, которая обновляется при каждом изменении.
 import { setHotkeys, trackHotkeys } from '../../shared/hotkeys';
-import type { DisplayInfo } from '../../shared/api';
+import type { DisplayInfo, DisplayTargets } from '../../shared/api';
 import type { AppState } from '../../shared/types';
 import { setRoleNames } from '../../shared/vault';
 import { adventureTheme } from '../../shared/adventures';
@@ -12,7 +12,8 @@ class Store {
   // Снимок состояния ядра. Целиком заменяется при каждом изменении, поэтому без глубокой реактивности.
   state = $state.raw<AppState>(null!);
   displays = $state.raw<DisplayInfo[]>([]);
-  displayOpen = $state(false);
+  displayTargets = $state.raw<DisplayTargets | null>(null);
+  displayOpen = $derived(this.displayTargets !== null);
 }
 
 export const store = new Store();
@@ -69,8 +70,8 @@ export async function connect(opts: { displays?: boolean } = {}) {
   if (opts.displays) {
     const refresh = async () => (store.displays = await window.api.listDisplays());
     window.api.onDisplaysChanged(refresh);
-    window.api.onDisplayStatus((open) => (store.displayOpen = open));
+    window.api.onDisplayStatus((open) => (store.displayTargets = open));
     await refresh();
-    store.displayOpen = await window.api.getDisplayStatus();
+    store.displayTargets = await window.api.getDisplayStatus();
   }
 }

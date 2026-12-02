@@ -220,6 +220,9 @@ export const en = {
   'welcome.systemsLater': 'Settings → Game systems turns systems on and off; more systems are in the Community.',
 
   'screen.title': 'Player screen',
+  'screen.sceneMonitor': 'Player monitor',
+  'screen.mapMonitor': 'Map monitor',
+  'screen.sameMonitor': 'Same as player monitor',
   'screen.closed': 'screen closed',
   'screen.closeToPick': 'Close the screen to pick another one',
   'screen.open': 'Open',
@@ -621,6 +624,9 @@ export const ru: Messages<typeof en> = {
   'welcome.systemsLater': '«Настройки» → «Ролевые системы» включают и отключают системы; ещё системы — в «Сообществе».',
 
   'screen.title': 'Экран игроков',
+  'screen.sceneMonitor': 'Монитор игроков',
+  'screen.mapMonitor': 'Монитор для карт',
+  'screen.sameMonitor': 'На мониторе игроков',
   'screen.closed': 'экран закрыт',
   'screen.closeToPick': 'Закройте экран, чтобы выбрать другой',
   'screen.open': 'Открыть',

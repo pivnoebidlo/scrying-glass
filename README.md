@@ -6,6 +6,8 @@ A game master's screen for tabletop sessions (D&D 5e, Fate Core, Mausritter and 
 second monitor with portraits, backgrounds, maps with fog of war, handouts and the initiative tracker. On top of
 that: music and ambience, scenes, a compendium, a GM journal and a bestiary with character sheets.
 
+With three monitors, choose the player monitor and a separate **Map monitor** in the **Player screen** panel, then click **Open**. The map, fog of war and tokens appear on the map monitor. Portraits, backgrounds and other player content appear on the player monitor. Both previews follow play, and blackout affects both monitors. You can reassign monitors during play. Choosing the current player monitor for maps moves the other content to another monitor. To return to one output, choose **Same as player monitor**.
+
 On launch the app checks whether a new version is out (it asks GitHub and sends nothing else): if so, a banner at the
 top of the window offers "Download" / "Skip this version". Turn it off in ⌘, → General → Updates, where "Check now" is too.
 

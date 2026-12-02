@@ -3,11 +3,14 @@
   import type { AppState } from '../../shared/types';
   import { displayContributions } from './registry';
 
-  let { app }: { app: AppState } = $props();
+  import type { DisplayRole } from '../../shared/api';
+
+  let { app, role = 'combined' }: { app: AppState; role?: DisplayRole } = $props();
+  const layers = $derived(displayContributions.filter((c) => role === 'combined' || (role === 'maps') === (c.id === 'maps')));
 </script>
 
 <div class="stage">
-  {#each displayContributions as c (c.id)}
+  {#each layers as c (c.id)}
     <div class="layer">
       <c.layer ms={app[c.id]} {app} />
     </div>

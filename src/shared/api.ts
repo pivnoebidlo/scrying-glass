@@ -28,6 +28,12 @@ export interface TitleBarSetting {
   now: WindowFrame;
 }
 
+export type DisplayRole = 'combined' | 'scene' | 'maps';
+export interface DisplayTargets {
+  scene: number;
+  maps: number | null;
+}
+
 export interface DisplayInfo {
   id: number;
   primary: boolean;
@@ -361,10 +367,10 @@ export interface Api {
   listDisplays(): Promise<DisplayInfo[]>;
   onDisplaysChanged(cb: () => void): void;
 
-  openDisplay(id: number): Promise<void>;
+  openDisplay(id: number, maps?: number): Promise<void>;
   closeDisplay(): Promise<void>;
-  getDisplayStatus(): Promise<boolean>;
-  onDisplayStatus(cb: (open: boolean) => void): void;
+  getDisplayStatus(): Promise<DisplayTargets | null>;
+  onDisplayStatus(cb: (targets: DisplayTargets | null) => void): void;
 }
 
 declare global {

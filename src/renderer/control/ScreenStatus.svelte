@@ -14,16 +14,12 @@
   const status = $derived(!store.displayOpen ? 'closed' : store.state.core.blackout ? 'dark' : 'open');
   const label = $derived(t(status === 'closed' ? 'screen.statusClosed' : status === 'dark' ? 'screen.statusDark' : 'screen.statusOpen'));
 
-  function toggleDisplay() {
-    if (store.displayOpen) window.api.closeDisplay();
-    else if (display) window.api.openDisplay(display.id);
-  }
 </script>
 
 <span class="status">
   {#if dot}<span class="dot {status}" title={label} role="img" aria-label={label}></span>{/if}
   {#if controls}
-    <button class="icon-btn" title={store.displayOpen ? t('screen.closeHint') : t('screen.openHint')} disabled={!display} onclick={toggleDisplay}>
+    <button class="icon-btn" title={store.displayOpen ? t('screen.closeHint') : t('screen.openHint')} disabled={!display} onclick={() => workspace.toggleDisplay()}>
       {#if store.displayOpen}<MonitorOff size={16} />{:else}<Monitor size={16} />{/if}
     </button>
     <button class="icon-btn" class:on={store.state.core.blackout} title={store.state.core.blackout ? t('screen.restoreHint') : t('screen.blackoutHint')} onclick={() => dispatch('core', 'toggleBlackout')}>

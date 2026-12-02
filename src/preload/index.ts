@@ -209,7 +209,7 @@ const api: Api = {
   listDisplays: () => ipcRenderer.invoke('displays:list'),
   onDisplaysChanged: (cb) => { ipcRenderer.on('displays:changed', () => cb()); },
 
-  openDisplay: (id) => ipcRenderer.invoke('display:open', id),
+  openDisplay: (id, maps) => ipcRenderer.invoke('display:open', id, maps),
   closeDisplay: () => ipcRenderer.invoke('display:close'),
   getDisplayStatus: () => ipcRenderer.invoke('display:status'),
   onDisplayStatus: (cb) => { ipcRenderer.on('display:status', (_e, open) => cb(open)); },

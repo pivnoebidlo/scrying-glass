@@ -6,7 +6,7 @@
   import { untrack } from 'svelte';
   import { Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
-  import { playerDisplay } from '../../../renderer/lib/nav';
+  import { mapDisplay } from '../../../renderer/lib/nav';
   import Slider from '../../../renderer/lib/Slider.svelte';
   import { dispatch } from '../../../renderer/lib/store.svelte';
   import { vaultUrl } from '../../../shared/vault';
@@ -260,7 +260,7 @@
   // The frame players see, in canvas pixels (the view fitted to their screen's proportions).
   function frame(view?: MapView): Rect | null {
     if (!img || !data) return null;
-    const d = playerDisplay();
+    const d = mapDisplay();
     const v = visibleArea(view ?? viewPreview ?? data.view, img, d ? d.width / d.height : 16 / 9);
     return { x: v.x * img.w * xf.s + xf.ox, y: v.y * img.h * xf.s + xf.oy, w: v.w * img.w * xf.s, h: v.h * img.h * xf.s };
   }
