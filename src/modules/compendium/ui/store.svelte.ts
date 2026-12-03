@@ -90,7 +90,7 @@ async function loadBuiltin() {
       path: `${BUILTIN}${b.system}/${e.type}/${e.title}`,
       group: b.source.title,
       order: 3,
-      entry: { ...e, fields: { ...e.fields, source } },
+      entry: { ...e, fields: { source, ...e.fields } },
       en,
       ru,
       lang: b.lang,

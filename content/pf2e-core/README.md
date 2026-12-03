@@ -6,25 +6,22 @@ Apache 2.0). Only entries whose `publication.license` is ORC are taken. The Russ
 module «Русский перевод Pathfinder 2e и Starfinder 2e» by **Доктор#0353** (https://gitlab.com/gnuraco/pf2r), used
 with the author's permission (its files by compendium, cached in `node_modules/.cache/pf2r`). `npm run build-content` packs it; the official author publishes it.
 
-- `bestiary/pf2e.json` — the creatures of Pathfinder Monster Core: stat blocks only (their lore — Golarion — is not
-  open: Reserved Material of the ORC License).
-- `compendium/pf2e.en.json` — conditions, spells, actions, equipment, feats, ancestries, heritages, backgrounds and
-  classes of Pathfinder Player Core, Player Core 2 and GM Core, the monster abilities glossary of Monster Core (types
-  `pf2e-condition`, `pf2e-spell`, `pf2e-action`, `pf2e-ability`, `pf2e-item`, `pf2e-feat`, `pf2e-ancestry`,
-  `pf2e-heritage`, `pf2e-background`, `pf2e-class`).
-- `compendium/pf2e.ru.json` — the same entries in Russian (`en` — the English title); the Russian creatures are in
-  `bestiary/pf2e.json` too (`<id>.ru`, `origin` — the English card).
-- `content.json` — the manifest; raise `release` when the files change.
-
-To do: more books (Monster Core 2, NPC Core, GM Core hazards, Howl of the Wild…), class features, the Russian
-words of traits, sizes and other fields (they are English in the Russian entries).
+- `bestiary/pf2e.json` contains 1,284 stat blocks per language from Pathfinder Monster Core, Monster Core 2,
+  NPC Core and Howl of the Wild. Each Russian card points to its English original via `origin`.
+- `compendium/pf2e.en.json` and `compendium/pf2e.ru.json` contain the open compendium entries of those books and
+  Player Core, Player Core 2 and GM Core. They include class features and hazards. The hazard records include
+  their Foundry source in the entry footer for the full action list. The imported hazard text uses ORC-marked records and actions.
+  The Russian book uses the Foundry translation for names, text and structured terms such as traits and sizes. Entries without a translation use the English text.
+- `content.json` is the package manifest. Raise `release` when the files change. Use `npm run import-pf2e -- --cached`
+  to regenerate from the checked-out Foundry revision and cached translations.
 
 ## License
 
 This product is licensed under the ORC License held in the Library of Congress at TX 9-307-067 and available online at
 various locations including paizo.com/orclicense, azoralaw.com/orclicense, and others. All warranties are disclaimed as
 set forth therein. Attribution: This product is based on the following Licensed Material: Pathfinder Player Core © 2023
-Paizo Inc.; Pathfinder Player Core 2 © 2024 Paizo Inc.; Pathfinder Monster Core © 2024 Paizo Inc.; Pathfinder GM Core © 2023 Paizo Inc.
+Paizo Inc.; Pathfinder Player Core 2 © 2024 Paizo Inc.; Pathfinder Monster Core © 2024 Paizo Inc.; Pathfinder GM Core © 2023 Paizo Inc.;
+Pathfinder Monster Core 2 © 2025 Paizo Inc.; Pathfinder NPC Core © 2025 Paizo Inc.; Pathfinder Howl of the Wild © 2024 Paizo Inc.
 
 Scrying Glass uses trademarks and/or copyrights owned by Paizo Inc., used under Paizo's Community Use Policy
 (paizo.com/licenses/communityuse). We are expressly prohibited from charging you to use or access this content.

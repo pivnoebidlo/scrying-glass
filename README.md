@@ -234,10 +234,11 @@ retelling of the Blades in the Dark SRD in English and Russian written for the a
 The texts are in `scripts/fitd.<lang>.md`; `npm run build-fitd` builds `content/fitd/compendium/fitd.<lang>.json` from
 them. This work is based on Blades in the Dark (found at http://www.bladesinthedark.com/), product of One Seven Design, developed and authored by John Harper, and licensed for our use under the Creative Commons Attribution 3.0 Unported license (http://creativecommons.org/licenses/by/3.0/).
 
-**Pathfinder 2e** (the remaster) is an official system package: turn it on or download it in Settings → Game systems
-(English and Russian): the 492 creatures of Monster
-Core (stat blocks), the conditions, spells, actions, equipment, feats, ancestries, heritages, backgrounds and classes of
-Player Core, Player Core 2 and GM Core, the monster abilities. A stat
+**Pathfinder 2e** (the remaster) is an official system package, available in Settings → Game systems. The bestiary
+has 1,284 stat blocks from Monster Core, Monster Core 2, NPC Core and Howl of the Wild, in English and Russian.
+The compendium includes spells, conditions, actions, equipment, feats, ancestries, heritages, backgrounds, classes,
+class features and hazards. Hazard entries list their Stealth, defenses and ways to disable them, with a Foundry VTT
+source for the full block, which opens in your browser from the entry footer. A stat
 block rolls Perception, skills and saves, each strike three times (with the multiple attack penalty, agile weapons
 −4/−8), damage and ×2 for a critical hit; a link opens the rule on the side. The tracker takes initiative from
 Perception, conditions with a value («Frightened 2») have − and +; above a fight — the threat by the XP budget of GM
@@ -245,8 +246,7 @@ Core for the party's size and level. The data comes from the pf2e system for Fou
 `content/pf2e-core/README.md`). Creatures are edited in a form (lists by commas, dice in a damage roll by themselves). Player characters come from
 **Pathbuilder 2e**: «Import from file…» takes its JSON export (a file, or the page pathbuilder2e.com/json.php?id=<code>
 saved), and «Paste a character» takes the JSON copied in Pathbuilder (Export JSON → Copy) — a sheet with the totals counted by the rules (rolls of attributes, Perception, saves, skills with ranks,
-strikes, spells), feats, gear and money; «Update from Pathbuilder…» reads a newer export (a file or the clipboard); the sheet is edited in a form too (skills recounted from their ranks). At the table the sheet marks hit points, Hero Points, Focus Points and spell slots by rank — here and on the player's phone — with «Daily preparations», «Refocus» and «New session» to return them; the import fills in the slots and Focus Points. More books and the Russian translation
-come later. This product is licensed under the ORC License (paizo.com/orclicense); Scrying Glass uses
+strikes, spells), feats, gear and money; «Update from Pathbuilder…» reads a newer export (a file or the clipboard); the sheet is edited in a form too (skills recounted from their ranks). At the table the sheet marks hit points, Hero Points, Focus Points and spell slots by rank — here and on the player's phone — with «Daily preparations», «Refocus» and «New session» to return them; the import fills in the slots and Focus Points. This product is licensed under the ORC License (paizo.com/orclicense); Scrying Glass uses
 trademarks and/or copyrights owned by Paizo Inc., used under Paizo's Community Use Policy
 (paizo.com/licenses/communityuse); we are expressly prohibited from charging you to use or access this content; Scrying
 Glass is not published, endorsed, or specifically approved by Paizo.

@@ -4,7 +4,7 @@ import { setLang } from '../src/shared/i18n';
 // Subtitles are checked in Russian (the built-in compendium is Russian).
 beforeAll(() => setLang('ru'));
 afterAll(() => setLang('en'));
-import { entrySubtitle, keyFrom, parseCustomTypes, parseEntry, serializeEntry, type BuiltinBook } from '../src/shared/compendium';
+import { entrySubtitle, isEntrySourceUrl, keyFrom, parseCustomTypes, parseEntry, serializeEntry, type BuiltinBook } from '../src/shared/compendium';
 import { castingKind, NO_SPELL_FILTER, spellFilterOn, spellMatches, type SpellFilter } from '../src/systems/dnd5e/spellfilter';
 
 describe('записи справочника', () => {
@@ -148,4 +148,11 @@ describe('фильтр заклинаний', () => {
     expect(spellFilterOn(NO_SPELL_FILTER)).toBe(false);
     expect(spellFilterOn(f({ ritual: 'yes' }))).toBe(true);
   });
+});
+
+it('opens HTTPS entry sources and rejects local files, other protocols and URLs with credentials', () => {
+  expect(isEntrySourceUrl('https://example.com/rules')).toBe(true);
+  for (const value of ['file:///tmp/rules', 'javascript:void(0)', 'https://reader@example.com/rules', 'https://', '  https://example.com', 42]) {
+    expect(isEntrySourceUrl(value)).toBe(false);
+  }
 });

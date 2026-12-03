@@ -9,7 +9,7 @@ import { registerPacks } from '../src/systems/packs';
 import { validatePack, type SystemPack } from '../src/shared/syspack';
 import { upgradeCard } from '../src/shared/oldcards';
 import type { Card } from '../src/shared/cards';
-import { entrySubtitle, type BuiltinBook, type Entry } from '../src/shared/compendium';
+import { entrySubtitle, isEntrySourceUrl, type BuiltinBook, type Entry } from '../src/shared/compendium';
 import { fromPathbuilder, pathbuilderImporter, tableFields } from '../src/systems/pf2e/pathbuilder';
 import { packResources } from '../src/shared/syspack';
 
@@ -89,11 +89,12 @@ describe('Pathfinder 2e: rules', () => {
 });
 
 describe('Pathfinder 2e: the data (content/pf2e-core)', () => {
-  const cards = JSON.parse(fs.readFileSync('content/pf2e-core/bestiary/pf2e.json', 'utf8')) as { id: string; name: string; system: string; stats: Pf2eStats }[];
+  const cards = JSON.parse(fs.readFileSync('content/pf2e-core/bestiary/pf2e.json', 'utf8')) as Card<Pf2eStats>[];
   const book = JSON.parse(fs.readFileSync('content/pf2e-core/compendium/pf2e.en.json', 'utf8')) as BuiltinBook;
+  const ru = JSON.parse(fs.readFileSync('content/pf2e-core/compendium/pf2e.ru.json', 'utf8')) as BuiltinBook;
   const titles = new Set(book.entries.map((e) => e.title));
 
-  it('Monster Core creatures with sane numbers, unique ids', () => {
+  it('bestiary cards have sane numbers and unique ids', () => {
     expect(cards.length).toBeGreaterThan(400);
     expect(new Set(cards.map((c) => c.id)).size).toBe(cards.length);
     for (const c of cards) {
@@ -105,6 +106,40 @@ describe('Pathfinder 2e: the data (content/pf2e-core)', () => {
       expect(c.stats.abilities, c.name).toBeTruthy();
       expect((c.stats as unknown as Record<string, unknown>)['fort'], c.name).toBe(c.stats.saves.fort);
     }
+  });
+
+  it('keeps existing card ids and links every translated card to its original', () => {
+    const originals = new Map(cards.filter((card) => card.lang === 'en').map((card) => [card.id, card]));
+    expect(originals.get('pf2e-cave-bear')?.source?.title).toBe('Pathfinder Monster Core');
+    expect(cards.filter((card) => card.lang === 'ru')).toHaveLength(originals.size);
+    for (const card of cards.filter((card) => card.lang === 'ru')) {
+      expect(card.origin?.relation, card.name).toBe('translation');
+      expect(originals.get(card.origin!.id)?.source?.title, card.name).toBe(card.source?.title);
+    }
+    const npc = [...originals.values()].find((card) => card.source?.title === 'Pathfinder NPC Core');
+    expect(npc).toMatchObject({ kind: 'npc', side: 'neutral' });
+    expect([...new Set(cards.map((card) => card.source?.title))]).toEqual([
+      'Pathfinder Monster Core', 'Pathfinder Monster Core 2', 'Pathfinder NPC Core', 'Pathfinder Howl of the Wild',
+    ]);
+  });
+
+  it('shows class features and hazards in both languages with localized fields', () => {
+    const definitionIds = new Set(pack.entryTypes?.map((t) => t.id));
+    const key = (entry: BuiltinBook['entries'][number]) => `${entry.type}/${entry.en ?? entry.title}`;
+    expect(ru.entries.map(key).sort()).toEqual(book.entries.map(key).sort());
+    for (const type of ['pf2e-class-feature', 'pf2e-hazard']) {
+      expect(definitionIds.has(type)).toBe(true);
+      expect(book.entries.filter((entry) => entry.type === type).length).toBeGreaterThan(30);
+    }
+    const latch = ru.entries.find((entry) => entry.en === 'Electric Latch Rune');
+    expect(latch).toMatchObject({ type: 'pf2e-hazard', fields: { level: 3, complexity: 'Простая', stealth: expect.stringContaining('КС 20') } });
+    for (const entry of [...book.entries, ...ru.entries].filter((e) => e.type === 'pf2e-hazard')) {
+      const source = entry.fields['source'];
+      expect(isEntrySourceUrl(source), entry.title).toBe(true);
+      expect(source).toMatch(/^https:\/\/github\.com\/foundryvtt\/pf2e\/blob\/[0-9a-f]{40}\/packs\/pf2e\//);
+    }
+    expect(latch?.body).not.toContain('Electrocution');
+    expect(ru.entries.find((entry) => entry.en === 'Human' && entry.type === 'pf2e-ancestry')?.fields['size']).toBe('Средний');
   });
 
   it('the conditions of the tracker are in the compendium', () => {

@@ -117,6 +117,7 @@ const api: Api = {
   updateTelegramChat: (id, patch) => ipcRenderer.invoke('telegram:updateChat', { id, patch }),
   setTelegramTables: (tables) => ipcRenderer.invoke('telegram:setTables', tables),
   openLink: (url) => ipcRenderer.invoke('app:openLink', url),
+  openEntrySource: (url) => ipcRenderer.invoke('entry:openSource', url),
   appVersion: () => ipcRenderer.invoke('app:version'),
   onOpenSettings: (cb) => { ipcRenderer.on('app:openSettings', (_e, section) => cb(section)); },
   schedule: () => ipcRenderer.invoke('schedule:get'),

@@ -4,7 +4,7 @@
 <script lang="ts">
   import { t } from '../i18n.svelte';
   import '../note/fonts.css';
-  import { COMMON_FIELDS, entryImage, entrySubtitle, fieldText, IMAGE_FIELD, type Entry } from '../../../shared/compendium';
+  import { COMMON_FIELDS, entryImage, entrySubtitle, fieldText, IMAGE_FIELD, isEntrySourceUrl, type Entry } from '../../../shared/compendium';
   import { assetUrl, thumb } from '../../../shared/vault';
   import { typeDef } from './types.svelte';
   import { entryHtml } from './markup';
@@ -35,6 +35,8 @@
   });
   const aliases = $derived(Array.isArray(entry.fields['aliases']) ? (entry.fields['aliases'] as string[]) : []);
   const tags = $derived(Array.isArray(entry.fields['tags']) ? (entry.fields['tags'] as string[]) : []);
+  const source = $derived(entry.fields['source']);
+  const sourceUrl = $derived(isEntrySourceUrl(source) ? source : null);
 
   // На экране игроков длинная запись должна поместиться целиком: уменьшаем шрифт, пока текст не влезет.
   let el = $state<HTMLElement>();
@@ -134,10 +136,16 @@
   {/if}
   <!-- Текст экранирован в entryHtml. -->
   <div class="body" bind:this={bodyEl} title={table ? t('lib.pickHint') : undefined}>{@html html}</div>
-  {#if !players && (tags.length || entry.fields['source'])}
+  {#if !players && (tags.length || source)}
     <footer>
       {#each tags as t (t)}<span class="tag">{t}</span>{/each}
-      {#if entry.fields['source']}<span class="source">{fieldText(entry.fields['source'])}</span>{/if}
+      {#if sourceUrl}
+        <button type="button" class="source source-link" title={sourceUrl} onclick={() => window.api.openEntrySource(sourceUrl)}>
+          {t('lib.openEntrySource')}
+        </button>
+      {:else if source}
+        <span class="source">{fieldText(source)}</span>
+      {/if}
     </footer>
   {/if}
 </article>
@@ -256,8 +264,18 @@
     background: var(--bg-active);
   }
   .source {
+    overflow-wrap: anywhere;
     margin-left: auto;
     color: var(--text-faint);
+  }
+  .source-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   /* Экран игроков: лист старой бумаги по центру, размеры от экрана. */

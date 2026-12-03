@@ -6,8 +6,8 @@
  "family": "pf2e",
  "title": "Pathfinder 2e",
  "about": {
-  "en": "Monster Core creatures, Player Core conditions, spells and actions (English and Russian), degrees of success, the encounter budget",
-  "ru": "Существа Monster Core, состояния, заклинания и действия Player Core (на английском и русском), степени успеха, бюджет боя"
+  "en": "Creatures, NPCs, hazards and class features in English and Russian, degrees of success, the encounter budget",
+  "ru": "Существа, NPC, опасности и особенности классов на английском и русском, степени успеха, бюджет боя"
  },
  "author": "Scrying Glass",
  "uses": [
@@ -293,6 +293,160 @@
    "filters": [
     {
      "key": "level",
+     "kind": "chips"
+    }
+   ]
+  },
+  {
+   "id": "pf2e-class-feature",
+   "title": {
+    "en": "Class Feature",
+    "ru": "Особенность класса"
+   },
+   "plural": {
+    "en": "Class Features",
+    "ru": "Особенности классов"
+   },
+   "fields": [
+    {
+     "key": "level",
+     "title": {
+      "en": "Level",
+      "ru": "Уровень"
+     },
+     "kind": "number"
+    },
+    {
+     "key": "category",
+     "title": {
+      "en": "Category",
+      "ru": "Категория"
+     },
+     "kind": "text"
+    },
+    {
+     "key": "actions",
+     "title": {
+      "en": "Actions",
+      "ru": "Действий"
+     },
+     "kind": "text"
+    },
+    {
+     "key": "traits",
+     "title": {
+      "en": "Traits",
+      "ru": "Черты"
+     },
+     "kind": "list"
+    },
+    {
+     "key": "prerequisites",
+     "title": {
+      "en": "Prerequisites",
+      "ru": "Предпосылки"
+     },
+     "kind": "text"
+    },
+    {
+     "key": "rarity",
+     "title": {
+      "en": "Rarity",
+      "ru": "Редкость"
+     },
+     "kind": "text"
+    }
+   ],
+   "subtitle": {
+    "en": "Class feature {level} · {act} · {traits}",
+    "ru": "Особенность класса {level} · {act} · {traits}"
+   },
+   "filters": [
+    {
+     "key": "level",
+     "kind": "chips"
+    }
+   ]
+  },
+  {
+   "id": "pf2e-hazard",
+   "title": {
+    "en": "Hazard",
+    "ru": "Опасность"
+   },
+   "plural": {
+    "en": "Hazards",
+    "ru": "Опасности"
+   },
+   "fields": [
+    {
+     "key": "level",
+     "title": {
+      "en": "Level",
+      "ru": "Уровень"
+     },
+     "kind": "number"
+    },
+    {
+     "key": "complexity",
+     "title": {
+      "en": "Complexity",
+      "ru": "Сложность"
+     },
+     "kind": "text"
+    },
+    {
+     "key": "traits",
+     "title": {
+      "en": "Traits",
+      "ru": "Черты"
+     },
+     "kind": "list"
+    },
+    {
+     "key": "stealth",
+     "title": {
+      "en": "Stealth",
+      "ru": "Скрытность"
+     },
+     "kind": "text"
+    },
+    {
+     "key": "ac",
+     "title": {
+      "en": "AC",
+      "ru": "КБ"
+     },
+     "kind": "number"
+    },
+    {
+     "key": "hardness",
+     "title": {
+      "en": "Hardness",
+      "ru": "Твёрдость"
+     },
+     "kind": "number"
+    },
+    {
+     "key": "hp",
+     "title": {
+      "en": "HP",
+      "ru": "ОЗ"
+     },
+     "kind": "number"
+    }
+   ],
+   "subtitle": {
+    "en": "Hazard {level} · {complexity} · {traits}",
+    "ru": "Опасность {level} · {complexity} · {traits}"
+   },
+   "filters": [
+    {
+     "key": "level",
+     "kind": "chips"
+    },
+    {
+     "key": "complexity",
      "kind": "chips"
     }
    ]

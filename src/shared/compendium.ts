@@ -31,6 +31,13 @@ export const COMMON_FIELDS: FieldDef[] = [
   field('common', 'source', 'text', { hint: true }),
 ];
 
+// A source in a downloaded entry may be opened in the browser as a regular HTTPS link.
+export function isEntrySourceUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value !== value.trim() || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' && !!url.hostname && !url.username && !url.password;
+}
+
 // Типы записей: систем и общие («Заметка»). Тип, которого здесь нет (из другой системы или придуманный в
 // Obsidian), всё равно показывается — поля как «поле — значение».
 export const TYPES: Record<string, TypeDef> = {

@@ -57,6 +57,7 @@ import { exportAssetPack, installAssetPack, installedPacks, removeAssetPack } fr
 import { ASSET_PACK_EXT, packFolder } from '../shared/mapassets';
 import { isMapDraft, type MapDraft } from '../modules/tools/mapeditor/edit';
 import { isAboutLink } from '../shared/about';
+import { isEntrySourceUrl } from '../shared/compendium';
 import { announce, initSchedule, pressed, readSchedule, saveGames, updateAnnouncement } from './schedule';
 import type { Game } from '../shared/schedule';
 import { clearInbox, deleteSent, forgetChat, hideMessage, inboxPhoto, initTelegram, setTables, markRead, readInbox, sendPicture, sendText, setToken, status as tgStatus, stopTelegram, updateChat, type TgSettings } from './telegram';
@@ -2212,6 +2213,7 @@ ipcMain.handle('updates:install', async () => {
 });
 // The About section's links (only its own addresses).
 ipcMain.handle('app:openLink', (_event, url: string) => (isAboutLink(url) ? shell.openExternal(url) : undefined));
+ipcMain.handle('entry:openSource', (_event, url: unknown) => (isEntrySourceUrl(url) ? shell.openExternal(new URL(url).href) : undefined));
 ipcMain.handle('app:version', () => app.getVersion());
 // On launch (if on): a newer version that the GM hasn't skipped — the control window shows a banner.
 async function checkUpdatesOnLaunch() {

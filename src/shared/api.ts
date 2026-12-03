@@ -232,6 +232,7 @@ export interface Api {
   setTelegramTables(tables: TgTable[]): Promise<TgStatus>;
   // About: open one of its links (shared/about.ts); the menu asks to open a settings section.
   openLink(url: string): Promise<void>;
+  openEntrySource(url: string): Promise<void>;
   onOpenSettings(cb: (section: string) => void): void;
   // The game schedule (shared/schedule.ts, common to all vaults): the whole of it; the games as edited; announce a
   // game (its occurrence key) to its table with «I'll come» buttons; changes (answers, reminders sent).
