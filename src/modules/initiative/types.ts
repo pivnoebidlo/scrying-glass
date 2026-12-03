@@ -1,4 +1,5 @@
 import type { CardRef, CardSide } from '../../shared/cards';
+import type { Loc } from '../../shared/syspack';
 
 export type Side = CardSide;
 export { SIDE_TITLES as SIDES } from '../../shared/cards';
@@ -37,6 +38,8 @@ export interface Combatant {
   out?: boolean;
   // Карточка из бестиария, если участник добавлен оттуда (открыть статблок).
   card?: CardRef | null;
+  // A compendium entry playing its own turns (for example, a complex hazard).
+  entry?: { path: string; title: string; rank: number | null; initiativeSkill?: Loc };
 }
 
 // Дорожка стресса: клетки 1, 2, 3… (отмеченная клетка N поглощает N сдвигов).

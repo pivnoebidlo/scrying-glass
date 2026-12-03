@@ -12,6 +12,10 @@ import type { Card } from '../src/shared/cards';
 import { entrySubtitle, isEntrySourceUrl, type BuiltinBook, type Entry } from '../src/shared/compendium';
 import { fromPathbuilder, pathbuilderImporter, tableFields } from '../src/systems/pf2e/pathbuilder';
 import { packResources } from '../src/shared/syspack';
+import { hazardCombatant } from '../src/systems/pf2e/hazards';
+import initiative from '../src/modules/initiative/main';
+import { defeated } from '../src/modules/initiative/order';
+import { run } from './helpers';
 
 const pack = validatePack(JSON.parse(fs.readFileSync('content/pf2e-core/system/pf2e.json', 'utf8'))) as SystemPack;
 const PF = pack.threat!;
@@ -140,6 +144,43 @@ describe('Pathfinder 2e: the data (content/pf2e-core)', () => {
     }
     expect(latch?.body).not.toContain('Electrocution');
     expect(ru.entries.find((entry) => entry.en === 'Human' && entry.type === 'pf2e-ancestry')?.fields['size']).toBe('Средний');
+  });
+
+  it('uses the v8 complex hazard modifiers in both languages and keeps simple hazards out of initiative', () => {
+    for (const compendium of [book, ru]) {
+      const byName = (name: string) => compendium.entries.find((e) => (e.en ?? e.title) === name)!;
+      const pillar = byName('Spinning Blade Pillar');
+      const path = `srd:pf2e/pf2e-hazard/${pillar.title}`;
+      expect(hazardCombatant(pillar, path)).toMatchObject({
+        name: pillar.title, bonus: 11, maxHp: 48, ac: 21, entry: { path, title: pillar.title, rank: 4 },
+      });
+      expect(hazardCombatant(byName('Quicksand'), path)).toMatchObject({ bonus: 12, maxHp: null, ac: null });
+      expect(hazardCombatant(byName('Electric Latch Rune'), path)).toBeNull();
+      expect(hazardCombatant({ ...pillar, fields: { ...pillar.fields, stealth: 'DC 21 (trained)' } }, path)).toBeNull();
+    }
+  });
+
+  it('rolls a complex hazard, tracks damage and retains its entry in a prepared fight', () => {
+    const pillar = book.entries.find((e) => e.title === 'Spinning Blade Pillar')!;
+    const path = 'Compendium/Spinning Blade Pillar.md';
+    const renamed = 'Compendium/Spinner.md';
+    const c = hazardCombatant(pillar, path)!;
+    let s = run(initiative, initiative.initialState, 'add', { c });
+    const id = s.combatants[0]!.id;
+    expect(s.combatants[0]).toMatchObject({ init: null, hp: 48, side: 'enemy' });
+    s = run(initiative, s, 'rollOne', { id, system: 'pf2e' });
+    expect(s.combatants[0]!.init).toBeGreaterThanOrEqual(12);
+    expect(s.combatants[0]!.init).toBeLessThanOrEqual(31);
+    s = run(initiative, s, 'changeHp', { id, amount: -48 });
+    expect(defeated(s.combatants[0]!)).toBe(true);
+
+    s = run(initiative, s, 'createEncounter', { id: 'trap', name: 'Trap', adventure: null, fromFight: true });
+    s = run(initiative, s, 'moveEntry', { from: path, to: renamed });
+    const expected = { bonus: 11, entry: { path: renamed, title: pillar.title, rank: 4 } };
+    expect(s.combatants[0]).toMatchObject(expected);
+    expect(s.encounters[0]!.combatants[0]).toMatchObject({ ...expected, hp: 48, init: null });
+    s = run(initiative, s, 'startEncounter', { id: 'trap', replace: true });
+    expect(s.combatants[0]).toMatchObject({ ...expected, hp: 48, init: null });
   });
 
   it('the conditions of the tracker are in the compendium', () => {

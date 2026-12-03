@@ -2,6 +2,7 @@
      (onlink — щелчок по [[ссылке]]) и экрана игроков (players: вписывается в экран, размеры от экрана, без меток
      и источника). -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { t } from '../i18n.svelte';
   import '../note/fonts.css';
   import { COMMON_FIELDS, entryImage, entrySubtitle, fieldText, IMAGE_FIELD, isEntrySourceUrl, type Entry } from '../../../shared/compendium';
@@ -13,7 +14,7 @@
   import { parseRange, parseRollTable, TABLE_TYPE, type TablePick } from '../../../shared/rolltable';
   import { rolls } from '../rolls.svelte';
 
-  let { entry, players = false, onlink, path }: { entry: Entry; players?: boolean; onlink?: (name: string) => void; path?: string } = $props();
+  let { entry, players = false, onlink, path, actions }: { entry: Entry; players?: boolean; onlink?: (name: string) => void; path?: string; actions?: Snippet } = $props();
 
   // Свой тип у игроков приходит вместе с записью (entry.def), у мастера — из библиотеки.
   const def = $derived(entry.def ?? typeDef(entry.type));
@@ -122,6 +123,7 @@
         </form>
         <button class="btn" onclick={() => roll()}><Dices size={14} /> {t('lib.rollTable')}</button>
       {/if}
+      {#if !players}{@render actions?.()}{/if}
     </div>
     <div class="sub">{entrySubtitle(entry, def)}</div>
     {#if aliases.length && !players}<div class="aka">{t('lib.alsoKnown', { names: aliases.join(', ') })}</div>{/if}

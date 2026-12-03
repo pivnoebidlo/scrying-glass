@@ -656,6 +656,7 @@ ipcMain.handle('compendium:create', async (_event, { folder, title, text }: { fo
 ipcMain.handle('compendium:rename', async (_event, { path: rel, title }: { path: string; title: string }) => {
   const next = entries.rename(resolveText, rel, title);
   if (next && next !== rel) {
+    await runAction('initiative', 'moveEntry', { from: rel, to: next });
     await runAction('handouts', 'move', { from: rel, to: next });
     await afterEntryWrite(next);
   }

@@ -22,6 +22,7 @@
   import { fieldText } from '../../../shared/compendium';
   import { parseRollTable, TABLE_TYPE, type TableSource } from '../../../shared/rolltable';
   import QuickSearch from './QuickSearch.svelte';
+  import ToFight from './ToFight.svelte';
   import { openEntry } from './ui.svelte';
 
   let { app }: ModuleProps<'compendium'> = $props();
@@ -123,7 +124,9 @@
     </header>
     <div class="body">
       {#if item}
-        <EntryCard entry={item.entry} path={item.path} onlink={follow} />
+        <EntryCard entry={item.entry} path={item.path} onlink={follow}>
+          {#snippet actions()}<ToFight {item} />{/snippet}
+        </EntryCard>
       {:else if !book.builtin.length}
         <p class="faint">{t('cmpui.loading')}</p>
       {:else}

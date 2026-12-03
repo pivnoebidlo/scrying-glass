@@ -4,6 +4,7 @@
 import type { Component } from 'svelte';
 import type { Card, CardRef, CardSummary } from '../shared/cards';
 import type { FieldValue } from '../shared/entrytypes';
+import type { Entry } from '../shared/compendium';
 import GenericStats from './GenericStats.svelte';
 import GenericEditor from './GenericEditor.svelte';
 import HpCells from './HpCells.svelte';
@@ -72,6 +73,7 @@ export interface SystemUi {
   encounter?: Component<{ list: Combatant[] }>;
   // The compendium's list by type of entries (D&D: spells).
   entryList?: Record<string, EntryList>;
+  combatantFromEntry?(entry: Entry, path: string): Partial<Combatant> | null;
   // An invisible component of the control window, always there (D&D: the index of spell names).
   background?: Component;
   // The window «What changed» for a character updated from an export (none — a plain question).

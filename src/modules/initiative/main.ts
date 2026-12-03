@@ -104,12 +104,22 @@ export default defineModule({
         ...(c.attrs ? { attrs: c.attrs } : {}),
         ...(c.overflow ? { overflow: c.overflow } : {}),
         card: c.card ?? null,
+        ...(c.entry ? { entry: c.entry } : {}),
       };
       return withList(s, encounter, (list) => [...list, full]);
     },
 
     update(s, { id, changes, encounter }: { id: string; changes: Partial<Omit<Combatant, 'id'>>; encounter?: string }) {
       return patch(s, id, (c) => ({ ...c, ...changes, ...(encounter && 'maxHp' in changes ? { hp: changes.maxHp ?? null } : {}) }), encounter);
+    },
+
+    moveEntry(s, { from, to }: { from: string; to: string }) {
+      const move = (c: Combatant): Combatant => c.entry?.path === from ? { ...c, entry: { ...c.entry, path: to } } : c;
+      return {
+        ...s,
+        combatants: s.combatants.map(move),
+        encounters: s.encounters.map((e) => ({ ...e, combatants: e.combatants.map(move) })),
+      };
     },
 
     // Урон (amount < 0) или лечение (amount > 0). Хиты не выходят за 0 и максимум.
@@ -181,6 +191,11 @@ export default defineModule({
         ...s,
         combatants: s.combatants.map((c) => (c.side !== 'party' && (all || c.init === null) ? { ...c, init: value(c.bonus) } : c)),
       };
+    },
+
+    rollOne(s, { id, system }: { id: string; system: string }) {
+      const roll = systemOf(system).tracker.roll;
+      return roll.none ? s : patch(s, id, (c) => ({ ...c, init: roll.value(c.bonus) }));
     },
 
     start(s) {

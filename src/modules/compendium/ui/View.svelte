@@ -17,6 +17,7 @@
   import CopyToMenu from '../../tools/ui/CopyToMenu.svelte';
   import EntryEditor from './EntryEditor.svelte';
   import TypesEditor from './TypesEditor.svelte';
+  import ToFight from './ToFight.svelte';
   import { book, entriesFolder, entryAt, hereFamily, isBuiltinEntry, isLibraryEntry, loadEntries, overrideOf, resolveEntry, srd } from './store.svelte';
   import { notes } from '../../../renderer/lib/note/notes.svelte';
   import { openEntry, ui } from './ui.svelte';
@@ -116,7 +117,9 @@
       {/if}
     </header>
     <div class="page">
-      <EntryCard entry={item.entry} path={item.path} onlink={follow} />
+      <EntryCard entry={item.entry} path={item.path} onlink={follow}>
+        {#snippet actions()}<ToFight {item} />{/snippet}
+      </EntryCard>
     </div>
   </div>
 {:else}

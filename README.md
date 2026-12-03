@@ -238,8 +238,12 @@ them. This work is based on Blades in the Dark (found at http://www.bladesinthed
 has 1,284 stat blocks from Monster Core, Monster Core 2, NPC Core and Howl of the Wild, in English and Russian.
 The compendium includes spells, conditions, actions, equipment, feats, ancestries, heritages, backgrounds, classes,
 class features and hazards. Hazard entries list their Stealth, defenses and ways to disable them, with a Foundry VTT
-source for the full block, which opens in your browser from the entry footer. A stat
-block rolls Perception, skills and saves, each strike three times (with the multiple attack penalty, agile weapons
+source for the full block, which opens in your browser from the entry footer.
+Use **To combat** on a complex hazard to add it to initiative. Its row rolls initiative with Stealth, tracks HP and AC
+when the hazard has them, and opens its compendium entry. The hazard counts toward the encounter budget and stays linked
+when the fight is saved as a prepared encounter.
+
+A stat block rolls Perception, skills and saves, each strike three times (with the multiple attack penalty, agile weapons
 −4/−8), damage and ×2 for a critical hit; a link opens the rule on the side. The tracker takes initiative from
 Perception, conditions with a value («Frightened 2») have − and +; above a fight — the threat by the XP budget of GM
 Core for the party's size and level. The data comes from the pf2e system for Foundry VTT (ORC entries only;

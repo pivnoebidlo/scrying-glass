@@ -1,5 +1,5 @@
 <!-- Above a fight and an encounter: the threat by the system's XP budget (shared/threat.ts). Enemies' levels — from
-     their cards; the party — its characters in the fight (their ranks), else the fight's settings. -->
+     their cards or entries; the party — its characters in the fight (their ranks), else the fight's settings. -->
 <script lang="ts">
   import { Gauge } from '@lucide/svelte';
   import { onMount } from 'svelte';
@@ -18,12 +18,12 @@
   onMount(connectCards);
 
   const s = $derived(spec ?? packOf(currentSystem(store.state.adventures))?.threat);
-  const levelOf = (c: Combatant) => (c.card ? (bestiary.all.find((x) => sameRef(x.ref, c.card!))?.rank ?? null) : null);
+  const cardOf = (c: Combatant) => (c.card ? bestiary.all.find((x) => sameRef(x.ref, c.card!)) : undefined);
+  const levelOf = (c: Combatant) => c.entry?.rank ?? cardOf(c)?.rank ?? null;
   const heroes = $derived((bestiary.all, list.filter((c) => c.side === 'party').map(levelOf).filter((l): l is number => l !== null)));
   const setting = $derived(store.state.initiative.party);
   const party = $derived(heroes.length ? { size: heroes.length, level: Math.round(heroes.reduce((a, b) => a + b, 0) / heroes.length) } : setting);
   const enemies = $derived(list.filter((c) => c.side === 'enemy'));
-  const cardOf = (c: Combatant) => (c.card ? bestiary.all.find((x) => sameRef(x.ref, c.card!)) : undefined);
   // Hero by hero, XP from the cards: the fight's heroes, else the party's size and level.
   const byHeroes = $derived.by(() => {
     if (!s?.perHero) return null;

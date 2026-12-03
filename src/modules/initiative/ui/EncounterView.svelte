@@ -13,6 +13,7 @@
   import { systemOf } from '../../../systems';
   import { aboutFight } from '../../../systems/ui';
   import { fromFields } from '../../../systems/tracker';
+  import { peekEntryAt } from '../../../renderer/lib/entry/peek.svelte';
 
   let { e }: { e: Encounter } = $props();
 
@@ -98,7 +99,10 @@
               </td>
             {/each}
             <td class="c-act">
-              {#if c.card}
+              {#if c.entry}
+                {@const entry = c.entry}
+                <button class="icon-btn" title={t('init.openEntry')} onclick={() => peekEntryAt(entry.path, entry.title)}><ScrollText size={14} /></button>
+              {:else if c.card}
                 {@const ref = c.card}
                 <button class="icon-btn" title={t('init.statblock')} onclick={() => bestiary.show(ref)}><ScrollText size={14} /></button>
               {/if}

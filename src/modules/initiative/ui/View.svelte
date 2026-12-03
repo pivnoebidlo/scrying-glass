@@ -1,13 +1,13 @@
 <!-- Вкладка «Инициатива»: таблица участников боя для мастера. -->
 <script lang="ts">
-  import { t } from '../../../renderer/lib/i18n.svelte';
+  import { locale, t } from '../../../renderer/lib/i18n.svelte';
   import { ChevronLeft, ChevronRight, Dices, Save, Eye, EyeOff, Heart, HeartOff, ScrollText, Square, Swords, Trash2, X } from '@lucide/svelte';
   import { bestiary } from '../../bestiary/ui/cards.svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { dispatch } from '../../../renderer/lib/store.svelte';
   import { defeated, ordered } from '../order';
   import { SIDES, type Combatant, type Side } from '../types';
-  import { peekEntry } from '../../../renderer/lib/entry/peek.svelte';
+  import { peekEntry, peekEntryAt } from '../../../renderer/lib/entry/peek.svelte';
   import AvatarPick from './AvatarPick.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import StripControls from './StripControls.svelte';
@@ -17,6 +17,7 @@
   import { systemOf } from '../../../systems';
   import { aboutFight, trackerCells } from '../../../systems/ui';
   import { conditionValue } from '../../../systems/tracker';
+  import { loc } from '../../../shared/syspack';
 
   let { ms, app }: ModuleProps<'initiative'> = $props();
 
@@ -112,18 +113,24 @@
       </thead>
       <tbody>
         {#each list as c (c.id)}
+          {@const skill = loc(c.entry?.initiativeSkill, locale.lang)}
           <tr class:turn={ms.turn === c.id} class:down={defeated(c)} class:hidden-row={c.hidden}>
             <td class="c-init">
-              <input type="text" inputmode="numeric" value={c.init ?? ''} placeholder="—" onchange={(e) => update(c, { init: num(e.currentTarget.value) })} />
+              <div class:with-roll={skill && !tracker.roll.none}>
+                <input type="text" inputmode="numeric" value={c.init ?? ''} placeholder="—" onchange={(e) => update(c, { init: num(e.currentTarget.value) })} />
+                {#if skill && !tracker.roll.none}
+                  <button class="icon-btn" title={t('init.rollSkill', { skill })} onclick={() => dispatch('initiative', 'rollOne', { id: c.id, system })}><Dices size={14} /></button>
+                {/if}
+              </div>
             </td>
             <td><AvatarPick {c} /></td>
             <td class="c-name">
-              <input class="name" type="text" value={c.name} onchange={(e) => update(c, { name: e.currentTarget.value.trim() || c.name })} />
+              <input class="name" type="text" value={c.name} title={c.entry ? c.name : undefined} onchange={(e) => update(c, { name: e.currentTarget.value.trim() || c.name })} />
               <span class="side faint">
                 <!-- Сторону можно поменять прямо в бою: союзник, на которого напали, становится противником. -->
                 <select class="side-select" value={c.side} title={t('init.side')} onchange={(e) => update(c, { side: e.currentTarget.value as Side })}>
                   {#each Object.entries(SIDES) as [v, title] (v)}<option value={v}>{title}</option>{/each}
-                </select>{c.bonus ? ` · ${tracker.bonus.short} ${c.bonus > 0 && !tracker.bonus.from ? '+' : ''}${c.bonus}` : ''}
+                </select>{skill || c.bonus ? ` · ${skill || tracker.bonus.short} ${c.bonus >= 0 && (skill || !tracker.bonus.from) ? '+' : ''}${c.bonus}` : ''}
               </span>
             </td>
             <Cells {c} />
@@ -174,7 +181,10 @@
               {/if}
             </td>
             <td class="c-act">
-              {#if c.card}
+              {#if c.entry}
+                {@const entry = c.entry}
+                <button class="icon-btn" title={t('init.openEntry')} onclick={() => peekEntryAt(entry.path, entry.title)}><ScrollText size={14} /></button>
+              {:else if c.card}
                 {@const ref = c.card}
                 <button class="icon-btn" title={t('init.statblock')} onclick={() => bestiary.show(ref)}><ScrollText size={14} /></button>
               {/if}
@@ -281,6 +291,17 @@
     font-size: 15px;
     font-weight: 600;
     text-align: center;
+  }
+  .with-roll {
+    display: flex;
+    align-items: center;
+  }
+  .with-roll input {
+    min-width: 0;
+  }
+  .with-roll .icon-btn {
+    flex: none;
+    padding: 3px;
   }
   .c-name {
     min-width: 140px;
