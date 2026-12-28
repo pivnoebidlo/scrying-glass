@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 // Built-in bestiary: D&D's package (content/dnd5e-srd, as if installed in the test's library); no windows.
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, BrowserWindow: { getAllWindows: () => [] } }));
 
-const { getCard, importCards, initCards, isEditedSrd, listCards, revertSrd, saveCard, setLibrary, updateFromExport } = await import('../src/main/cards');
+const { getCard, importCards, initCards, isEditedSrd, listCards, revertSrd, saveCard, setLibrary, updateFromExport, updateInventory } = await import('../src/main/cards');
 const { listTrash } = await import('../src/main/trash');
 
 const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-cards-'));
@@ -61,6 +61,29 @@ describe('обновление персонажа из Long Story Short', () => 
     return file;
   };
   const brunos = () => listCards().filter((c) => c.ref.scope === 'library' && c.name === 'Бруно');
+
+  it('preserves local feature IDs and limits across a new LSS export', async () => {
+    await importCards([lssFile('Бард', 17)], 'library');
+    const ref = listCards().find(c => c.ref.scope === 'library' && c.name === 'Бард')!.ref;
+    const card = getCard(ref)!;
+    const featureList = [{ id: 'inspire', origin: 'class', name: 'Вдохновение', description: '', uses: 3 }];
+    saveCard('library', { ...card, stats: { ...card.stats as object, featureList } });
+    updateFromExport(ref, lssFile('Бард', 23), 'lss');
+    expect(getCard(ref)?.stats).toMatchObject({ featureList, hpMax: 23 });
+  });
+
+  it('keeps the latest stock through a stale editor save and a fresh import', async () => {
+    await importCards([lssFile('Стрелок', 20)], 'library');
+    const ref = listCards().find((c) => c.ref.scope === 'library' && c.name === 'Стрелок')!.ref;
+    const stale = getCard(ref)!;
+    expect(updateInventory(ref, { type: 'inventoryAdd', name: 'Стрелы', quantity: 20 }, {})).toBe(true);
+    const [item] = getCard(ref)!.inventory!;
+    expect(updateInventory(ref, { type: 'inventoryStep', id: item!.id, by: -1 }, {})).toBe(true);
+    saveCard('library', { ...stale, notes: 'Метка' });
+    updateFromExport(ref, lssFile('Стрелок', 25), 'lss');
+    setLibrary(lib);
+    expect(getCard(ref)).toMatchObject({ notes: 'Метка', stats: { hpMax: 25 }, inventory: [{ name: 'Стрелы', quantity: 19 }] });
+  });
 
   it('первый импорт — новая карточка; повторный того же имени не создаёт копию, а сообщает о совпадении', async () => {
     const first = await importCards([lssFile('Бруно', 28)], 'library');

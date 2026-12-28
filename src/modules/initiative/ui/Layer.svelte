@@ -31,7 +31,9 @@
             <div class="wound" style:--w={wound(c)}></div>
           </div>
           {#if d.names}<div class="name">{c.name}</div>{/if}
-          {#if c.conditions.length}<div class="cond">{c.conditions.join(', ')}</div>{/if}
+          {#if (ms.displayConditions?.[c.id] ?? c.conditions).length}
+            <div class="cond">{(ms.displayConditions?.[c.id] ?? c.conditions).join(', ')}</div>
+          {/if}
         </div>
       {/each}
     </div>

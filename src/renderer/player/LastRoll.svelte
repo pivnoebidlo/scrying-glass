@@ -42,7 +42,7 @@
     position: fixed;
     left: 12px;
     right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    bottom: calc(70px + env(safe-area-inset-bottom));
     z-index: 6;
     display: grid;
     grid-template-columns: 1fr auto;

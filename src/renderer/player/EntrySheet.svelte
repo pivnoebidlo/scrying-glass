@@ -16,13 +16,14 @@
 
   $effect(() => {
     const asked = name;
+    const item = entryPeek.path;
     entry = null;
     missing = false;
     if (!asked) return;
     let stale = false;
     void (async () => {
       try {
-        const res = await fetch(`${api('entry')}?name=${encodeURIComponent(asked)}`);
+        const res = await fetch(`${api('entry')}?${item ? 'item' : 'name'}=${encodeURIComponent(item ?? asked)}`);
         const found = res.ok ? ((await res.json()) as Entry) : null;
         Card ??= (await import('../lib/entry/EntryCard.svelte')).default as Component<{ entry: Entry }>;
         if (stale) return;

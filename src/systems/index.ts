@@ -1,10 +1,11 @@
 // Ролевые системы: как читать блок stats карточки. Только чистые функции — используется и ядром, и окнами.
 // Карточка неизвестной системы всё равно открывается: показывается общая часть и stats как «поле — значение».
 // The systems come from the plugins (systems/plugins.ts) and the packs (systems/packs.ts adds them here).
-import type { CardKind, CombatStats } from '../shared/cards';
+import type { Card, CardKind, CombatStats } from '../shared/cards';
 import { genericTracker, type TrackerDef } from './tracker';
 import { PLUGINS } from './plugins';
-import { NO_RESOURCES, type SheetResources } from '../shared/players';
+import { NO_RESOURCES, type PlayerUsage, type SheetResources } from '../shared/players';
+import { inventoryOf } from '../shared/inventory';
 import type { CardImporter } from './importer';
 
 export interface SystemDef {
@@ -16,6 +17,9 @@ export interface SystemDef {
   // Число для сортировки (у D&D — показатель опасности).
   rank(stats: any): number | null;
   combat(stats: any): CombatStats;
+  // Opt in to persistent current and temporary HP for local player characters.
+  rest?: import('../shared/rest').RestRule;
+  healthMax?(stats: unknown): number | undefined;
   // Пустой блок stats для новой карточки: у персонажа игрока — лист, у остальных — статблок.
   blank(kind?: CardKind): unknown;
   // Трекер инициативы: очерёдность, числа участника, состояния.
@@ -75,8 +79,16 @@ export const systemOf = (id: string) => systems.find((s) => s.id === id) ?? unkn
 
 export const familyOf = (id: string) => systemOf(id).family;
 export const usesOf = (id: string): string[] => systemOf(id).uses ?? PLUGINS.find((p) => p.family === familyOf(id))?.uses ?? [];
+export const inventoryPlugin = (id: string) => PLUGINS.find((p) => p.family === familyOf(id))?.inventory;
+export const hasInventory = (id: string): boolean => !!inventoryPlugin(id) || usesOf(id).includes('inventory');
+export const inventoryEntryTypes = (id: string) => inventoryPlugin(id)?.itemTypes ?? ['item', 'equipment', 'consumable'];
+export const legacyInventorySection = (id: string) => inventoryPlugin(id)?.legacySection;
+export const sheetInventory = (card: Pick<Card, 'inventory' | 'stats' | 'system'>, usage: PlayerUsage = {}) =>
+  Array.isArray(card.inventory) ? inventoryOf(card) : inventoryPlugin(card.system)?.legacy?.(card.stats, usage) ?? [];
 export const pluginResources = (id: string, stats: unknown): SheetResources => PLUGINS.find((p) => p.family === familyOf(id))?.sheetResources?.(stats) ?? NO_RESOURCES;
 // The types of entries a character sheet of the system names (a player opens them on the phone).
 export const sheetEntryTypes = (id: string): string[] => PLUGINS.find((p) => p.family === familyOf(id))?.sheetEntries ?? [];
+export const advancementFieldKeys = (id: string): string[] => PLUGINS.find((p) => p.family === familyOf(id))?.advancementFields ?? [];
+export const nativeAdvancement = (id: string) => PLUGINS.find((p) => p.family === familyOf(id))?.characterAdvancement;
 // The importers of characters of a system's family (D&D: Long Story Short).
 export const importersOf = (id: string): CardImporter[] => PLUGINS.find((p) => p.family === familyOf(id))?.importers ?? [];

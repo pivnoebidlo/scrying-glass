@@ -15,6 +15,6 @@ export default defineControl({
   icon: Smartphone,
   order: 90,
   screen: OnScreen,
-  screenEmpty: () => (players.status.party.length ? null : t('pl.noParty')),
+  screenEmpty: (app) => (players.status.party.length || Object.values(app.players.advancements ?? {}).some((r) => r.status === 'pending') ? null : t('pl.noParty')),
   background: Background,
 });

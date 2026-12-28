@@ -15,6 +15,15 @@ export interface CombatField {
 }
 
 export interface TrackerDef {
+  concentration?: {
+    name: () => string;
+    is: (name: string) => boolean;
+    breaks: (name: string, remote?: boolean) => boolean;
+    dc: (damage: number, system: string) => number;
+    prompt: (dc: number) => string;
+  };
+  deathSaves?: (saves: Combatant['deathSaves'], before: import('../shared/health').Health,
+    damage: number, alreadyCounted: boolean) => Combatant['deathSaves'];
   // Столбец очерёдности («Иниц.»).
   init: { label: string; title: string };
   // Бонус очерёдности: подпись в заготовке и кратко в строке участника.

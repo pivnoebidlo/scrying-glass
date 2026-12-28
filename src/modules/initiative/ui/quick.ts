@@ -19,28 +19,39 @@ export function systemHere(encounter?: string): string {
 }
 export const trackerHere = (encounter?: string) => systemOf(systemHere(encounter)).tracker;
 
-// Подсказки по имени: точное совпадение, потом начало имени, потом середина; при равных — сначала карточки
-// приключения (и общие): монстры, NPC, партия; потом библиотека и SRD на языке фильтра бестиария. Только карточки
-// системы приключения (её семейства).
+const fold = (s: string) => s.normalize('NFC').toLowerCase().replace(/ё/g, 'е');
+
+// Match original names and translations, but add the preferred language's stat block.
+// In "all languages" mode each matching version is independently selectable.
 export function suggest(query: string): CardSummary[] {
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return [];
   const adv = store.state.adventures;
-  const lang = bestiary.filters.lang === 'all' ? 'ru' : bestiary.filters.lang;
-  const rank = (c: CardSummary) => {
-    const n = c.name.toLowerCase();
-    const match = n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : -1;
-    if (match < 0 || !inCurrentFamily(adv, c.system)) return -1;
-    const own = c.ref.scope === 'vault' && c.folder !== undefined && visibleIn(adv, c.folder);
-    if (!own && (c.ref.scope === 'vault' || c.lang !== lang)) return -1;
-    return match * 3 + (own ? 0 : c.ref.scope === 'library' ? 1 : 2);
-  };
-  return bestiary.all
-    .map((c) => ({ c, r: rank(c) }))
-    .filter((x) => x.r >= 0)
-    .sort((a, b) => a.r - b.r || a.c.name.localeCompare(b.c.name, 'ru'))
+  const lang = bestiary.lang;
+  const visible = (c: CardSummary) => inCurrentFamily(adv, c.system) &&
+    (c.ref.scope !== 'vault' || (c.folder !== undefined && visibleIn(adv, c.folder)));
+  const hits: { card: CardSummary; rank: number }[] = [];
+  function add(card: CardSummary, match: number) {
+    const source = card.ref.scope === 'vault' ? 0 : card.ref.scope === 'library' ? 1 : 2;
+    hits.push({ card, rank: match * 3 + source });
+  }
+  for (const group of bestiary.groups.values()) {
+    let best = Infinity;
+    for (const card of group) {
+      const name = fold(card.name);
+      if (!name.includes(q) || !visible(card)) continue;
+      const match = name === q ? 0 : name.startsWith(q) ? 1 : 2;
+      if (lang === 'all') add(card, match);
+      else best = Math.min(best, match);
+    }
+    if (best === Infinity) continue;
+    const versions = group.filter(visible);
+    add(versions.find(c => c.lang === lang) ?? versions.find(c => !c.origin) ?? versions[0]!, best);
+  }
+  return hits
+    .sort((a, b) => a.rank - b.rank || a.card.name.localeCompare(b.card.name, 'ru'))
     .slice(0, MAX)
-    .map((x) => x.c);
+    .map(x => x.card);
 }
 
 // Вся партия текущего приключения, кого ещё нет в бою (или в заготовке): карточки персонажей игроков

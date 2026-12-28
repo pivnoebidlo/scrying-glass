@@ -15,12 +15,14 @@ import { upgradeCard } from '../shared/oldcards';
 import { t } from '../shared/i18n';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { app, BrowserWindow } from 'electron';
 import type { Card, CardRef, CardScope, CardSummary, ImportMatch, ImportPreview } from '../shared/cards';
 import { cardAsset, defaultSide, refKey } from '../shared/cards';
 import { folderRole, roleFolders, roleNames, type VaultFolder } from '../shared/vault';
-import { importersOf, systemOf, systems } from '../systems';
+import { inventoryPlugin, hasInventory, importersOf, sheetInventory, systemOf, systems } from '../systems';
+import { changeItems, inventoryAction } from '../shared/inventory';
+import type { PlayerUsage } from '../shared/players';
 import { PLUGINS } from '../systems/plugins';
 import type { AccountCharacter, CardImporter, ImportedCard } from '../systems/importer';
 import { clipboardText, freeName, writeJsonAtomic } from './files';
@@ -330,6 +332,9 @@ function summarize(ref: CardRef, c: Card): CardSummary {
   return {
     ref,
     kind: c.kind,
+    ...(c.links ? { links: c.links } : {}),
+    ...(c.roomCharacter ? { roomCharacter: c.roomCharacter } : {}),
+    ...(c.roomPaused ? { roomPaused: true } : {}),
     system: c.system,
     lang: c.lang,
     name: c.name,
@@ -439,11 +444,50 @@ export function saveCard(scope: CardScope, card: Card, folder?: string): CardRef
     fs.mkdirSync(dir, { recursive: true });
     file = path.join(dir, fileName(dir, card.name));
   }
-  writeJsonAtomic(file, { ...card, id, format: 1 });
+  const inventory = existing ? getCard({ scope, id })?.inventory : undefined;
+  writeJsonAtomic(file, { ...card, ...(inventory ? { inventory } : {}), id, format: 1 });
   remember(scope, file);
   reload(scope);
   changed();
   return { scope, id };
+}
+
+// A sheet edits only its own stored stats. Reject stale forms, including simultaneous phone changes.
+export function updateSheetStats(ref: CardRef, before: unknown, stats: unknown): boolean {
+  if (ref.scope === 'srd') return false;
+  const card = getCard(ref);
+  const file = files.get(refKey(ref));
+  if (!file || card?.kind !== 'character' || JSON.stringify(card.stats) !== JSON.stringify(before)) return false;
+  const next = { ...card, stats };
+  writeJsonAtomic(file, next);
+  cards.set(refKey(ref), next);
+  changed();
+  return true;
+}
+
+// Both clients apply changes to the latest card in the same main process.
+export function updateInventory(ref: CardRef, raw: unknown, usage: PlayerUsage): boolean {
+  if (ref.scope === 'srd') return false;
+  const card = getCard(ref);
+  const file = files.get(refKey(ref));
+  const action = inventoryAction(raw);
+  if (!file || !card || card.kind !== 'character' || !hasInventory(card.system) || !action) return false;
+  const plugin = inventoryPlugin(card.system);
+  let next: Card;
+  if (action.type === 'inventoryCoins') {
+    const stats = plugin?.adjustCoins?.(card.stats, action.coin, action.delta);
+    if (!stats) return false;
+    next = { ...card, stats };
+  } else {
+    if (action.type === 'inventoryEquip' && !plugin?.equip) return false;
+    const inventory = changeItems(sheetInventory(card, usage), action, randomUUID);
+    if (!inventory) return false;
+    next = { ...card, inventory };
+  }
+  writeJsonAtomic(file, next);
+  cards.set(refKey(ref), next);
+  changed();
+  return true;
 }
 
 // Удаляет файл карточки. images — её картинки, которые удалить вместе с ней (см. ownImages).
@@ -913,7 +957,13 @@ export function updateFromExport(ref: CardRef, file: string, importer: string, m
   const out = files.get(key);
   const root = scopeRoot(ref.scope);
   if (!old || !out || !root || ref.scope === 'srd') return null;
-  const card: Card = { ...old, format: 1, name: r.name, system: r.system, stats: r.stats, ...linked(imp, r.linkId ?? old.links?.[imp.id] ?? null, old.links) };
+  let stats = r.stats;
+  if (imp.keepStats?.length && old.system === r.system && old.stats && typeof old.stats === 'object' && stats && typeof stats === 'object') {
+    const local = old.stats as Record<string, unknown>;
+    const kept = imp.keepStats.filter((k) => Object.hasOwn(local, k)).map((k) => [k, local[k]]);
+    if (kept.length) stats = { ...stats, ...Object.fromEntries(kept) };
+  }
+  const card: Card = { ...old, format: 1, name: r.name, system: r.system, stats, ...linked(imp, r.linkId ?? old.links?.[imp.id] ?? null, old.links) };
   const rel = path.relative(root, out).split(path.sep).join('/');
   discard(root, [rel], { title: t('core.beforeImport', { name: old.name, source: imp.title }), kind: 'card' });
   writeJsonAtomic(out, card);

@@ -141,6 +141,7 @@ export const pathbuilderImporter: CardImporter = {
   id: 'pathbuilder',
   title: 'Pathbuilder 2e',
   short: 'Pathbuilder',
+  keepStats: ['consumables'],
   get fileTitle() {
     return t('pf2e.pb.fileTitle');
   },

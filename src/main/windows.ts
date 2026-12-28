@@ -1,6 +1,7 @@
 // Окна: управление и экран игроков.
 import { t } from '../shared/i18n';
 import { app, BrowserWindow, screen, type WebPreferences } from 'electron';
+import { appendFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { AdditionalDisplayContent, DisplayInfo, DisplayTargets, WindowFrame } from '../shared/api';
 
@@ -20,8 +21,54 @@ const webPreferences: WebPreferences = {
 // В разработке страницы отдаёт dev-сервер Vite, в собранном приложении они лежат рядом.
 function loadPage(win: BrowserWindow, page: 'control' | 'display', id?: number) {
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devUrl) win.loadURL(`${devUrl}/${page}/index.html${id === undefined ? '' : `?id=${id}`}`);
-  else win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`), { query: id === undefined ? {} : { id: String(id) } });
+  if (!app.isPackaged && devUrl) return win.loadURL(`${devUrl}/${page}/index.html${id === undefined ? '' : `?id=${id}`}`);
+  return win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`), { query: id === undefined ? {} : { id: String(id) } });
+}
+
+// Track only the initial mount. Never reload an active editor or a player display.
+function startControl(win: BrowserWindow) {
+  const page = win.webContents;
+  const started = Date.now();
+  const events: string[] = [];
+  let timer: ReturnType<typeof setTimeout>;
+  function trace(event: string) {
+    events.push(`${Date.now() - started}ms ${event}`);
+  }
+  function record(event: string) {
+    trace(event);
+    try {
+      appendFileSync(path.join(app.getPath('userData'), 'control-startup.log'),
+        new Date(started).toISOString() + ' ' + events.join(', ') + '\n');
+    } catch { /* Logging must not block startup. */ }
+  }
+  const dom = () => trace('dom-ready');
+  const gone = (_: Electron.Event, info: Electron.RenderProcessGoneDetails) => trace(info.reason);
+  const preload = () => trace('preload-error');
+  function stop() {
+    clearTimeout(timer);
+    page.off('dom-ready', dom);
+    page.off('render-process-gone', gone);
+    page.off('preload-error', preload);
+  }
+  function attempt() {
+    void loadPage(win, 'control').then(() => trace('loaded'), () => trace('load-failed'));
+  }
+  page.on('dom-ready', dom);
+  page.on('render-process-gone', gone);
+  page.on('preload-error', preload);
+  page.once('destroyed', stop);
+  page.ipc.once('control:ready', () => {
+    stop();
+    if (app.isPackaged) record('mounted');
+  });
+  if (app.isPackaged) {
+    timer = setTimeout(() => {
+      if (win.isDestroyed()) return;
+      record('retry');
+      attempt();
+    }, 20000);
+  }
+  attempt();
 }
 
 function notifyDisplayStatus() {
@@ -50,7 +97,7 @@ export function createControlWindow(frame: WindowFrame, overlay: { color: string
     // Здесь играет музыка: окно не должно притормаживать, даже если его свернули.
     webPreferences: { ...webPreferences, backgroundThrottling: false, additionalArguments: [`--sg-frame=${frame}`] },
   });
-  loadPage(controlWindow, 'control');
+  startControl(controlWindow);
   // Full screen on macOS hides the traffic lights: the page drops the room it keeps for them.
   const fullscreen = (on: boolean) => () => controlWindow?.webContents.send('window:fullscreen', on);
   controlWindow.on('enter-full-screen', fullscreen(true));

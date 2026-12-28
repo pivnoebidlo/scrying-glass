@@ -10,6 +10,12 @@ import Difficulty from './encounter/Difficulty.svelte';
 import { spellList } from './spells.svelte';
 import Background from './Background.svelte';
 import ImportUpdate from './ImportUpdate.svelte';
+import ConcentrationCheck from './ConcentrationCheck.svelte';
+import RoomConditions from './RoomConditions.svelte';
+import RoomTracker from './RoomTracker.svelte';
+import RoomSheet from './RoomSheet.svelte';
+import Rest from './Rest.svelte';
+import RoomPanel from './RoomPanel.svelte';
 import LssSettings from './LssSettings.svelte';
 import Calculator from './tools/difficulty/Calculator.svelte';
 import PointBuy from './tools/pointbuy/PointBuy.svelte';
@@ -80,6 +86,12 @@ export const dnd5eUi: SystemUi = {
   background: Background,
   importUpdate: ImportUpdate,
   integrations: LssSettings,
+  trackerCells: RoomTracker,
+  conditionEditor: RoomConditions,
+  concentrationCheck: ConcentrationCheck,
+  partyRest: Rest,
+  roomPanel: RoomPanel,
+  roomSheet: RoomSheet as StatsView,
   paper: (card) => (isCharacter(card.stats) ? (PaperSheet as PaperView) : undefined),
   // The core's fantasy generators, shown as D&D's own.
   claims: ['names', 'npc', 'tavern', 'settlement', 'hooks', 'ships', 'orgs'],

@@ -40,6 +40,7 @@ The app is not signed with Apple or Microsoft certificates, so the system warns 
 ## Development
 
     npm install
+    npm ci --prefix server  # dependencies for the player relay and its tests
     npm run dev        # development: windows reload on save
     npm run build      # build into out/
     npm start          # run the built version
@@ -53,7 +54,7 @@ The app is not signed with Apple or Microsoft certificates, so the system warns 
     npm run import-pf2e # rebuild the Pathfinder 2e data in content/pf2e-core/ (needs git and the internet)
     npm run build-mausritter # built-in Mausritter creatures and compendium from scripts/mausritter-srd.<lang>.md
     npm run dist       # installer for your system in dist/ (electron-builder.yml)
-    npm run icon       # build/icon.png from build/icon.svg
+    npm run icon       # build/icon.png from build/icon-dragon.png
 
 Releasing a version: bump `version` in package.json, commit, `git tag v<version>` and `git push origin v<version>`.
 GitHub Actions (`.github/workflows/release.yml`) builds macOS arm64 and x64, Windows x64, Linux x64 (deb, rpm,
@@ -250,7 +251,20 @@ Core for the party's size and level. The data comes from the pf2e system for Fou
 `content/pf2e-core/README.md`). Creatures are edited in a form (lists by commas, dice in a damage roll by themselves). Player characters come from
 **Pathbuilder 2e**: «Import from file…» takes its JSON export (a file, or the page pathbuilder2e.com/json.php?id=<code>
 saved), and «Paste a character» takes the JSON copied in Pathbuilder (Export JSON → Copy) — a sheet with the totals counted by the rules (rolls of attributes, Perception, saves, skills with ranks,
-strikes, spells), feats, gear and money; «Update from Pathbuilder…» reads a newer export (a file or the clipboard); the sheet is edited in a form too (skills recounted from their ranks). At the table the sheet marks hit points, Hero Points, Focus Points and spell slots by rank — here and on the player's phone — with «Daily preparations», «Refocus» and «New session» to return them; the import fills in the slots and Focus Points. This product is licensed under the ORC License (paizo.com/orclicense); Scrying Glass uses
+strikes, spells), feats, gear and money; «Update from Pathbuilder…» reads a newer export (a file or the clipboard); the sheet is edited in a form too (skills recounted from their ranks). At the table the sheet marks hit points, Hero Points, Focus Points and spell slots by rank — here and on the player's phone — with «Daily preparations», «Refocus» and «New session» to return them; the import fills in the slots and Focus Points.
+
+The **Consumables** section has the same quantities on the GM's sheet and the player's phone. Use − to spend one, +
+to add one, and × to remove the item. **Add item** takes a name and quantity, with suggestions from the built-in compendium. Enter an existing name
+to add several units at once. **Undo last spend** returns a unit. The list survives rests and Pathbuilder updates. D&D
+has the same controls under **Equipment**, alongside the sheet's equipment text and coins, and keeps the list on updates
+from Long Story Short. Other system packages can turn on **Consumables** in the builder's Features tab.
+
+On the D&D and Pathfinder phone sheets, **Advance character** opens a draft for classes or level, skills, feats, spells and related stats.
+Players on the same local network can save their draft in the browser or send it to the GM. In the GM's **Sheets on
+phones** panel, open the request to compare the changes and apply them or return them with a comment. Submitted drafts
+stay in the vault after restart. The approved sheet and consumable quantities are updated independently of the draft.
+
+This product is licensed under the ORC License (paizo.com/orclicense); Scrying Glass uses
 trademarks and/or copyrights owned by Paizo Inc., used under Paizo's Community Use Policy
 (paizo.com/licenses/communityuse); we are expressly prohibited from charging you to use or access this content; Scrying
 Glass is not published, endorsed, or specifically approved by Paizo.
@@ -810,6 +824,11 @@ portrait can be added with the "to initiative" button on the picture's tile.
 and the SRD appear; picking one adds the creature with hit points, AC and pictures (×N — several at once). "Party" adds
 the current adventure's heroes who aren't in the combat yet.
 
+Search by the original name or a translation. Both `Goblin` and `Гоблин` find the same creature.
+Click a suggestion or use the arrow keys and Enter to add the bestiary's preferred language version.
+If a translation is missing, the tracker uses the original. Select All languages to pick a specific version.
+Press Escape to enter a name manually.
+
 **Prepared encounters** (the Initiative side panel): a combat can be prepared in advance — "Rats in the Tower", "Crows
 in the Field" — and when it happens, press "To combat": the participants join the current combat, the party stays. An
 encounter belongs to an adventure and is kept (the fight can be repeated); the current combat can be saved as an
@@ -823,6 +842,70 @@ phones, turn on "Open to the local network" and click a character: a player scan
 go to the next character). The link works from game to game; "New link" (also in the right-click menu) replaces it.
 Before the game, "Codes on the player screen" puts the whole party's codes on the TV at once: everyone scans their own,
 and a character whose phone has opened the sheet gets a tick. The same button takes them away.
+
+Use Sections at the bottom of the sheet to jump to a section or Search to look up a skill value without rolling.
+The list follows the character’s game system. The sheet uses the adventure or app theme by default. Players can
+choose a theme for their browser under Theme and switch back with Follow GM.
+
+**D&D features.** In the character editor, choose Features → Add feature. Set the origin, name, description and optional use limit. Save the card to share the count between the GM and the player. On the Features tab, tap a name for details, − to spend a use or + to restore it. Search covers names and descriptions. Imported headings and bold names at the start of lines become expandable entries.
+
+Scrying Glass counts are independent of LSS resources. Changing a resource in LSS requires an active connection with write access and, on a phone, permission from the GM for that link. The available controls depend on the sheet permissions.
+
+**D&D equipment on phones.** Select a denomination in the Scrying Glass wallet, enter an amount and tap − or +. The GM and player share one wallet. A new wallet starts with the amounts reported by LSS.
+Purchases and loot stay in Scrying Glass. If a later edit in LSS creates a discrepancy, the GM can choose
+Keep current amounts or Use these amounts. To change the balance in LSS, open the sheet there.
+
+Scrying Glass stores inventory locally even when LSS is connected. Use − and + to change quantities. Tap a name with a book icon or select an item in search to read its description. The In bag / Equipped toggle tracks gear without recalculating stats. Imported equipment text remains in the notes.
+
+**D&D concentration.** Before taking damage, click the focus icon in the initiative tracker’s Conditions column.
+The icon stays highlighted while concentrating, including after a restart.
+After a hit the GM and the player on their phone see the Constitution save DC. After rolling at the table, choose
+Success or Failure in the prompt below the combatant. Multiple hits queue separate checks. Failure, zero HP or
+incapacitation ends concentration. The marker stays in Scrying Glass for linked sheets. If only
+temporary HP change directly in LSS, the tracker cannot distinguish damage from a manual edit.
+
+**D&D inspiration.** Click the star beside a party hero in the tracker or on the GM’s character sheet
+to grant or spend inspiration. Players see their star on their phones. For linked sheets, changes
+stay in Scrying Glass until inspiration changes in LSS.
+
+**D&D death saves.** At zero HP, a party hero gets two rows of marks in the initiative tracker.
+Select the number of successes (✓) or failures (×). Click the last mark again to undo it. Three successes
+show Stable and three failures show Dead. Regaining HP clears the marks. Temporary HP leave them in place.
+With LSS combat sync enabled, the tracker shows the sheet’s counters. GM edits stay in Scrying Glass
+until those counters change in LSS.
+
+Below zero shows the damage left over from a single hit after temporary and current HP are spent.
+If the remainder meets or exceeds maximum HP, the tracker marks three failures and shows Instant death.
+An ordinary hit at zero HP adds one failure. Mark the second failure for a critical hit manually.
+Excess damage never accumulates and healing starts at zero. For LSS, this calculation requires confirmed
+damage entered through Scrying Glass. A change to HP alone on the external sheet cannot reveal the amount.
+
+**D&D rests.** Choose a short or long rest below HP on a local sheet. For a short rest, enter HP regained
+or a roll such as `1d8`, `2к4` or `3д10` in Add HP. Scrying Glass shows each die and uses the displayed sum without
+bonuses when you confirm. Optionally enter Hit Dice spent. Leave that field blank to keep the pool unchanged.
+Multiclass characters share one pool and choose the physical dice themselves.
+A long rest restores HP and spell slots, clears temporary HP and restores Hit Dice (half the total,
+rounded down with a minimum of one in 2014, all in 2024). Choose recovery when editing a limited-use
+feature. Existing features default to manual recovery.
+
+Under Characters choose Party rest, select heroes from the party folder and review the preview.
+Choose how to enter healing separately for each hero.
+Local and LSS heroes can rest together. Select LSS resources to refill individually since counters can include supplies.
+On a long rest you can also reduce exhaustion by one level. Scrying Glass sends supported changes to LSS and reports
+the result of each action. Mark Hit Dice and spell slots manually in LSS. The GM handles elapsed time separately.
+
+**D&D spells on phones.** Tap a spell with a book icon or select it in search to read its compendium entry. On local sheets, − spends a slot and + restores it. Confirm a long rest to recover all slots. Linked sheets show regular and Pact Magic slots separately. Change their marks in LSS.
+
+**D&D and LSS.** The same QR code shows the linked character's current sheet without a separate login.
+Modifiers, HP, conditions, spells and resources follow LSS even outside combat. During a temporary
+outage the phone marks the last received values as stale. LSS slots are read-only. Pause the link to
+return to local tracking. Inventory, advancement drafts and turn notifications stay in Scrying Glass.
+
+To let a player update LSS, enable combat sync in Characters and open the editable sheet in LSS.
+Turn on local access, then check “Allow LSS edits via this link” under their name in Sheets on phones.
+Everyone with that link can directly change HP, temporary HP, conditions, exhaustion and
+resources, including outside combat. Generate a new link first if the old one was shared. Edits are off
+by default. Replacing the link, stopping local access or losing the room connection clears permission.
 
 The phone shows the sheet of that character and, during a fight, hit points, conditions, the round and "Your turn!",
 updated the moment you change them in the tracker. Nothing else leaves your computer: not your notes, other
@@ -863,6 +946,49 @@ personality) in the adventure's party folder; in combat — the "party" side. Th
 players don't see it. A character can be imported from Long Story Short: export the sheet to JSON, then "Import
 character…" in the Characters tab (it goes to the current adventure's party folder) or "Import from file…" in the "+"
 menu of the Cards tab: the avatar becomes the portrait.
+
+**Live LSS room.** In a D&D 5e adventure, open Characters and choose “Connect LSS”. Approve read access in
+the browser and immediately return to Scrying Glass. Share the invitation code with players. They enter it
+under Portrait → Room in their LSS sheet.
+
+Choose “Create party card” or link an existing character card of the same edition in this adventure.
+Imported sheets are matched by LSS ID. Pause or resume sync for individual cards. Use Unlink to remove a
+manual association.
+
+New cards save the available snapshot and a portrait when available. The GM sees live abilities, saves, skills,
+attacks, prepared spells and resources. A paused link, stale snapshot or lost connection shows the saved sheet.
+Editing opens the local version. Changes to ability scores such as Strength stay local.
+Live updates leave the card file, GM notes and inventory untouched.
+
+The initiative tracker uses local HP by default. Choose “Enable combat sync” and grant command access in LSS
+to use the sheet's HP for a linked party member appearing once in combat.
+
+Under Characters → Long Story Short, “Open linked sheets in the background” applies to the whole party.
+With combat sync enabled, Scrying Glass loads up to two sheets at a time and keeps them open. Commands require
+sign-in and edit access. “HP editing available” means LSS allows damage or healing.
+
+- Pause stops sync for a card and releases the window if no other link uses it. Resume queues the sheet
+  when automatic opening is enabled.
+- Close sheet closes only the embedded window until you reopen it or reconnect. You can show a sheet
+  and hide it again. With automatic opening off, choose “Open LSS in Scrying Glass” for each sheet you need.
+- After a load failure Scrying Glass retries after 2, 6 and 18 seconds. If all three retries fail, check access
+  and choose Reload sheet. Scrying Glass never replays game commands when restoring windows.
+- Check memory reports approximate combined resident memory of the sheet processes at that moment.
+  Changing adventures or disconnecting the room closes its windows.
+
+In the character’s row, click − for damage or + for healing. Each click applies one point
+unless you enter an amount first. You can also type `-7` or `+7` and press Enter. Escape clears the field.
+Leaving the field does not apply the change. After each confirmed action, LSS sends the updated HP
+back to the tracker. Turn order stays local.
+
+Click the HP value with the arrow in a linked row to replace temporary HP (0 clears them) or manage resources.
+Under Conditions, click the list icon with a plus sign to add an effect. A linked hero uses LSS, while an unlinked or paused
+hero uses Scrying Glass. Local conditions return when you pause the link or disconnect. A temporary connection
+loss disables editing. Use − and + to change LSS exhaustion. A lock marks a condition held by another effect.
+
+Connections are local to the adventure path and require a system keyring. Moving or renaming the folder may
+require reconnecting. Disconnect removes the local session. Revoke access in the room settings on the LSS website.
+The account used for imports and the Grimoire is separate.
 
 Signed in to your LSS account (Settings → Integrations), you don't need the file at all: "From Long Story Short…" under
 "Import character…" in the Characters tab or in the "+" menu of the Cards tab lists your characters — tick them and import them into the current adventure's party

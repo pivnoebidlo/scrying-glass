@@ -1,5 +1,6 @@
 // D&D 5e: лист персонажа игрока (карточка вида «character»). Справка для мастера, а не живое состояние:
-// текущие хиты, потраченные ячейки и состояния живут в трекере инициативы и на игре.
+// текущие и временные хиты сохраняются отдельно от максимума, в том числе вне боя.
+import { featureKey, localFeatures, type Feature } from './features';
 import type { SheetResources } from '../../shared/players';
 import type { CombatStats } from '../../shared/cards';
 import { mod, type Ability, type Size } from './stats';
@@ -47,6 +48,7 @@ export interface Dnd5eCharacter {
   initiative?: number;
 
   attacks: CharacterAttack[];
+  featureList?: Feature[];
 
   spellcasting?: {
     ability: Ability;
@@ -59,6 +61,8 @@ export interface Dnd5eCharacter {
     spells: Record<string, string>;
   };
 
+  // Last acknowledged LSS amounts, never a second spendable balance.
+  coinSource?: Dnd5eCharacter['coins'];
   coins?: Partial<Record<'cp' | 'sp' | 'ep' | 'gp' | 'pp', number>>;
 
   // Тексты листа с разметкой (как в карточках): умения, черты, владения, снаряжение, личность и т. д.
@@ -75,13 +79,27 @@ export type CharacterText = (typeof CHARACTER_TEXTS)[number];
 
 export const isCharacter = (s: unknown): s is Dnd5eCharacter => !!s && typeof s === 'object' && 'classes' in s;
 
+export const coinTypes = ['pp', 'gp', 'ep', 'sp', 'cp'] as const;
+export function adjustCoins(stats: unknown, coin: string, delta: number): Dnd5eCharacter | null {
+  const key = coinTypes.find(k => k === coin);
+  if (!isCharacter(stats) || !key || !Number.isSafeInteger(delta)) return null;
+  const amount = (stats.coins?.[key] ?? 0) + delta;
+  if (!Number.isSafeInteger(amount) || amount < 0) return null;
+  return { ...stats, coins: { ...stats.coins, [key]: amount } };
+}
+
 export const slotKey = (level: string) => `slot:${level}`;
 export const LONG_REST = 'long';
 // What the sheet tracks at the table: spell slots by level, all back after a long rest.
 export function sheetResources(s: unknown): SheetResources {
   const slots = isCharacter(s) && s.spellcasting ? Object.entries(s.spellcasting.slots).filter(([, n]) => n > 0) : [];
+  const counters: NonNullable<SheetResources['counters']> = Object.fromEntries(slots.map(([l, limit]) => [slotKey(l), { limit }]));
+  if (isCharacter(s)) for (const f of localFeatures(s)) {
+    if (f.uses) counters[featureKey(f.id)] = { limit: f.uses, local: true };
+  }
   return {
     limits: Object.fromEntries(slots.map(([l, n]) => [slotKey(l), n])),
+    ...(Object.keys(counters).length ? { counters } : {}),
     resets: slots.length ? { [LONG_REST]: slots.map(([l]) => slotKey(l)) } : {},
   };
 }

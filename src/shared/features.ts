@@ -25,6 +25,7 @@ export const FEATURES: FeatureDef[] = [
   { id: 'hooks', since: 7 },
   { id: 'ships', since: 12 },
   { id: 'orgs', since: 12 },
+  { id: 'inventory', since: 14 },
 ];
 
 // What the builder offers.

@@ -1,6 +1,7 @@
 <!-- Визуальный редактор карточки: общая часть (название, вид, система, язык, портреты, заметки)
      и характеристики от системы. Справа — как карточка будет выглядеть. -->
 <script lang="ts">
+  import { openTab } from '../../../renderer/lib/nav';
   import { hotkeyLabel } from '../../../shared/hotkeys';
   import { markdownKeys } from '../../../renderer/lib/markdownKeys';
   import { t } from '../../../renderer/lib/i18n.svelte';
@@ -82,12 +83,18 @@
     saving = true;
     error = '';
     try {
-      await bestiary.save();
+      const back = draft.fromCharacters;
+      if (await bestiary.save() && back) openTab('portraits');
     } catch (e) {
       error = t('best.saveFailed', { error: String(e) });
     } finally {
       saving = false;
     }
+  }
+
+  function cancel() {
+    const back = draft.fromCharacters;
+    if (bestiary.cancel() && back) openTab('portraits');
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -115,7 +122,7 @@
     </div>
     {#if error}<span class="error">{error}</span>{/if}
     <div class="spacer"></div>
-    <button class="btn" onclick={() => bestiary.cancel()}>{t('best.cancel')}</button>
+    <button class="btn" disabled={saving} onclick={cancel}>{t('best.cancel')}</button>
     <button class="btn primary" disabled={saving} onclick={save} title={hotkeyLabel('save')}><Save size={14} /> {t('best.save')}</button>
   </header>
 

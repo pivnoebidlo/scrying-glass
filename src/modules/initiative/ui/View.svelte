@@ -15,7 +15,7 @@
   import { newEncounterName, ui } from './ui.svelte';
   import { currentSystem } from '../../../shared/adventures';
   import { systemOf } from '../../../systems';
-  import { aboutFight, trackerCells } from '../../../systems/ui';
+  import { aboutFight, systemUi, trackerCells } from '../../../systems/ui';
   import { conditionValue } from '../../../systems/tracker';
   import { loc } from '../../../shared/syspack';
 
@@ -37,6 +37,8 @@
   // What the system says about the fight (D&D: how hard it is).
   const AboutFight = $derived(aboutFight(system));
   const Cells = $derived(trackerCells(system));
+  const ConcentrationCheck = $derived(systemUi(system)?.concentrationCheck);
+  const ConditionEditor = $derived(systemUi(system)?.conditionEditor);
 
   const list = $derived(ordered(ms.combatants));
   const running = $derived(ms.turn !== null);
@@ -135,49 +137,60 @@
             </td>
             <Cells {c} />
             <td class="c-cond">
-              {#each c.conditions as cond (cond)}
-                {@const entry = tracker.conditions.entry}
-                {@const v = valued(cond)}
-                <span class="chip">
-                  {#if v}<button class="step" title={t('init.condLess')} onclick={() => dispatch('initiative', 'setCondition', { id: c.id, from: cond, to: v.value > 1 ? `${v.name} ${v.value - 1}` : null })}>−</button>{/if}
-                  {#if entry}
-                    <button class="cond" title={t('init.condHint')} onclick={() => peekEntry(entry(cond))}>{cond}</button>
-                  {:else}
-                    <span>{cond}</span>
+              {#snippet local()}
+                {#each c.conditions.filter(name => !tracker.concentration?.is(name)) as cond (cond)}
+                  {@const entry = tracker.conditions.entry}
+                  {@const v = valued(cond)}
+                  <span class="chip">
+                    {#if v}<button class="step" title={t('init.condLess')} onclick={() => dispatch('initiative', 'setCondition', { id: c.id, from: cond, to: v.value > 1 ? `${v.name} ${v.value - 1}` : null })}>−</button>{/if}
+                    {#if entry}
+                      <button class="cond" title={t('init.condHint')} onclick={() => peekEntry(entry(cond))}>{cond}</button>
+                    {:else}
+                      <span>{cond}</span>
+                    {/if}
+                    {#if v}<button class="step" title={t('init.condMore')} onclick={() => dispatch('initiative', 'setCondition', { id: c.id, from: cond, to: `${v.name} ${v.value + 1}` })}>+</button>{/if}
+                    <button class="off" title={t('init.condOff')} onclick={() => dispatch('initiative', 'toggleCondition', { id: c.id, condition: cond })}><X size={10} /></button>
+                  </span>
+                {/each}
+              {/snippet}
+              {#snippet picker()}
+                {#if tracker.conditions.free}
+                  <!-- Free text, with the system's own list (if it has one) as suggestions. -->
+                  <input
+                    class="add-aspect"
+                    type="text"
+                    list={tracker.conditions.list.length ? `cond-${c.id}` : undefined}
+                    placeholder={tracker.conditions.add ?? t('init.aspect')}
+                    title={t('init.aspectHint')}
+                    onkeydown={(e) => e.key === 'Enter' && addAspect(c, e.currentTarget)}
+                    onblur={(e) => addAspect(c, e.currentTarget)}
+                  />
+                  {#if tracker.conditions.list.length}
+                    <datalist id="cond-{c.id}">{#each tracker.conditions.list.filter((x) => !c.conditions.includes(x)) as cond (cond)}<option value={cond}></option>{/each}</datalist>
                   {/if}
-                  {#if v}<button class="step" title={t('init.condMore')} onclick={() => dispatch('initiative', 'setCondition', { id: c.id, from: cond, to: `${v.name} ${v.value + 1}` })}>+</button>{/if}
-                  <button class="off" title={t('init.condOff')} onclick={() => dispatch('initiative', 'toggleCondition', { id: c.id, condition: cond })}><X size={10} /></button>
-                </span>
-              {/each}
-              {#if tracker.conditions.free}
-                <!-- Free text, with the system's own list (if it has one) as suggestions. -->
-                <input
-                  class="add-aspect"
-                  type="text"
-                  list={tracker.conditions.list.length ? `cond-${c.id}` : undefined}
-                  placeholder={tracker.conditions.add ?? t('init.aspect')}
-                  title={t('init.aspectHint')}
-                  onkeydown={(e) => e.key === 'Enter' && addAspect(c, e.currentTarget)}
-                  onblur={(e) => addAspect(c, e.currentTarget)}
-                />
-                {#if tracker.conditions.list.length}
-                  <datalist id="cond-{c.id}">{#each tracker.conditions.list.filter((x) => !c.conditions.includes(x)) as cond (cond)}<option value={cond}></option>{/each}</datalist>
+                {:else}
+                  <select
+                    class="add-cond"
+                    value=""
+                    aria-label={t('init.addCondition') + ' · ' + c.name}
+                    title={ConditionEditor ? undefined : t('init.addCondition')}
+                    onchange={(e) => {
+                      const v = e.currentTarget.value;
+                      // A condition with a value starts at 1.
+                      if (v) dispatch('initiative', 'toggleCondition', { id: c.id, condition: tracker.conditions.valued?.includes(v) ? `${v} 1` : v });
+                      e.currentTarget.value = '';
+                    }}
+                  >
+                    <option value="">+</option>
+                    {#each tracker.conditions.list.filter((x) => !tracker.concentration?.is(x) && !c.conditions.some((y) => conditionValue(y).name === x)) as cond (cond)}<option value={cond}>{cond}</option>{/each}
+                  </select>
                 {/if}
+              {/snippet}
+              {#if ConditionEditor}
+                <ConditionEditor {c} {local} {picker} />
               {:else}
-                <select
-                  class="add-cond"
-                  value=""
-                  title={t('init.addCondition')}
-                  onchange={(e) => {
-                    const v = e.currentTarget.value;
-                    // A condition with a value starts at 1.
-                    if (v) dispatch('initiative', 'toggleCondition', { id: c.id, condition: tracker.conditions.valued?.includes(v) ? `${v} 1` : v });
-                    e.currentTarget.value = '';
-                  }}
-                >
-                  <option value="">+</option>
-                  {#each tracker.conditions.list.filter((x) => !c.conditions.some((y) => conditionValue(y).name === x)) as cond (cond)}<option value={cond}>{cond}</option>{/each}
-                </select>
+                {@render local()}
+                {@render picker()}
               {/if}
             </td>
             <td class="c-act">
@@ -204,6 +217,9 @@
               <button class="icon-btn" title={t('init.removeFromFight')} onclick={() => dispatch('initiative', 'remove', { id: c.id })}><X size={14} /></button>
             </td>
           </tr>
+          {#if ConcentrationCheck && c.focus?.checks.length}
+            <tr><td colspan="8"><ConcentrationCheck {c} {system} /></td></tr>
+          {/if}
         {/each}
       </tbody>
     </table>

@@ -19,6 +19,11 @@ export interface TableKeys {
 let cardOf: (ref: CardRef) => Card | null = () => null;
 export const setTableCards = (f: (ref: CardRef) => Card | null) => (cardOf = f);
 
+export function tableCharacter(ref: CardRef) {
+  const card = ref.scope !== 'srd' && cardOf(ref);
+  return card && card.kind === 'character' ? card : undefined;
+}
+
 // A card's stats with the table's values in them, as the sheet sees them (pack/Sheet.svelte).
 export function statsAtTable(pack: SystemPack, card: Pick<Card, 'stats' | 'kind'>, used: PlayerUsage = {}): PackStats {
   const stats = { ...((card.stats ?? {}) as PackStats) };

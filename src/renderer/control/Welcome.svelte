@@ -5,6 +5,7 @@
   import { dispatch, store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import ChooseSystems from './ChooseSystems.svelte';
+  import icon from '../../../build/icon.png';
 
   const recent = $derived(store.state.vault.recent);
   const name = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -13,7 +14,7 @@
 <div class="welcome">
   <div class="title-strip drag"></div>
   <div class="card">
-    <div class="logo">🔮</div>
+    <img class="logo" src={icon} width="96" height="96" alt="" />
     <h1>Scrying Glass</h1>
     {#if store.state.vault.chooseSystems}
       <ChooseSystems />
@@ -62,7 +63,7 @@
     text-align: center;
   }
   .logo {
-    font-size: 48px;
+    border-radius: 22%;
   }
   h1 {
     margin: 8px 0 12px;

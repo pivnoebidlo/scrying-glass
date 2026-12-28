@@ -1,4 +1,8 @@
 // Long Story Short as D&D's importer of characters: the export file, the character's page, the spell table.
+import { roomConditions } from './conditions';
+import { isCharacter } from './character';
+import { initWallet } from './wallet';
+import { roomStats } from './lssRoom';
 import { t } from '../../shared/i18n';
 import type { CardImporter } from '../importer';
 import { collectLssSpells, fromLss, isLssExport, LSS_API, lssAsExport, lssCharacters, lssEverything, lssIdOf, lssWanted, type LssSpellTable } from './lss';
@@ -9,6 +13,14 @@ export const lssAliases = (table: LssSpellTable): Record<string, string> =>
 
 export const lssImporter: CardImporter = {
   id: 'lss',
+  keepStats: ['featureList', 'coinSource'],
+  initWallet: (member, base) => isCharacter(base) ? initWallet(member, base) : base,
+  roomConditions,
+  sheetConditionNames: details => [
+    ...(details.conditions ?? []).map(c => t(`dnd.cond.${c.id}`)),
+    ...(details.exhaustion ? [t('dnd.cond.exhaustion')] : []),
+  ],
+  roomStats: (member, base) => base === undefined || isCharacter(base) ? roomStats(member, base) : undefined,
   title: 'Long Story Short',
   short: 'LSS',
   get fileTitle() {

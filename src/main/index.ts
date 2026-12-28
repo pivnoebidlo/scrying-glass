@@ -1,4 +1,10 @@
 // Ядро: единое состояние, хранилище, сохранение, загрузка модулей, IPC.
+import { conditionTargets, displayConditionLabels, healthTargets, roomDamage, syncHealth } from './lssHealth';
+import { linkedId, roomCandidate, usesRoomConditions } from '../shared/lssRoom';
+import { initializeRoomWallets, roomCard } from './lssCards';
+import { LssSheetWindows } from './lssSheetWindow';
+import { LssRoom } from './lssRoom';
+import type { CombatCommand, RoomAction, RoomCardAction, SheetWindowAction } from '../shared/lssRoom';
 import { app, BrowserWindow, ipcMain, dialog, nativeImage, nativeTheme, protocol, shell } from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
@@ -15,11 +21,15 @@ import { BACKUP_EXT, backupSizes, placeFiles, readBackup, writeBackup } from './
 import { readEntry, safeEntry } from './zip';
 import { randomUUID } from 'node:crypto';
 import type { CardRef, CardScope } from '../shared/cards';
+import { refKey } from '../shared/cards';
+import type { AdvancementRequest, AdvancementResult, AdvancementReview } from '../shared/advancement';
+import type { RelayDelivery, RelayReceipt } from '../shared/playerRelay';
+import { acceptAdvancement, newAdvancement } from './advancement';
 import type { PortraitsState } from '../modules/portraits/types';
 import { clipboardImage, copyImageFile, freeName, isDir, readJson, writeJsonAtomic } from './files';
 import { scanVault } from './scan';
-import { adventureTheme, COVER_FILE, currentSystem, renameAdventurePaths, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../shared/adventures';
-import { defaultSystem, LEGACY_SYSTEM, setSystemsOff } from '../systems';
+import { adventureHidden, roleFolderHere, adventureTheme, COVER_FILE, currentSystem, renameAdventurePaths, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../shared/adventures';
+import { defaultSystem, systemOf, importersOf, LEGACY_SYSTEM, setSystemsOff } from '../systems';
 import { PLUGINS } from '../systems/plugins';
 import { loadSystemPacks, ownPackFile, packBooks, savePack, systemPacks } from './syspacks';
 import { deleteWords, discard, emptyTrash, listTrash, onTrashChanged, pruneTrash, purgeTrash, restoreFromTrash, setTrashSettings, trashSettings } from './trash';
@@ -27,7 +37,7 @@ import type { TrashPlace, TrashSettings } from '../shared/trash';
 import { migrateOldCampaign } from './migrate';
 import { serveFile } from './assets';
 import { canThumb, pruneThumbs, thumbnail } from './thumbs';
-import { initPlayers, playersChanged, playerStatus, renewPlayer, setPlayersOn, stopPlayers } from './players';
+import { allowPhoneLss, initPlayers, inventorySuggestions, phoneRoomChanged, playersChanged, playerStatus, renewPlayer, setPlayersOn, stopPlayers } from './players';
 import { createNote, readNote, renameNote, writeNote } from './notes';
 import { createSketch, readSketch, renameSketch, writeSketch } from './sketches';
 import { mosaicSketch, type ActivePuzzle, type Play } from '../shared/riddles';
@@ -40,7 +50,7 @@ import { pages } from './journal';
 import { resolver } from './textstore';
 import type { Note } from '../shared/notes';
 import {
-  accountCharacters, accountExport, clipboardExport, cardsOf, onCardsChanged, reloadBuiltin, systemsChanged as cardsSystemsChanged, readExport, updateFromExport, importerTableSize, importerTableOf, clearImporterTable, importerDialog, fetchImporterTable, importerAccount, copyDraft, setSrdPortraits, deleteCard, discardImages, reloadCards, revertSrd, ownImages, exportCards, getCard, importCards, migrateHiddenCards, moveCard, importCardImage, initCards, libraryPath, listCards, renameVaultImage, resolveInLibrary, saveCard, setCardsVault, setLibrary,
+  folderOf, accountCharacters, accountExport, clipboardExport, cardsOf, onCardsChanged, reloadBuiltin, systemsChanged as cardsSystemsChanged, readExport, updateFromExport, importerTableSize, importerTableOf, clearImporterTable, importerDialog, fetchImporterTable, importerAccount, copyDraft, setSrdPortraits, deleteCard, discardImages, reloadCards, revertSrd, ownImages, exportCards, getCard, importCards, migrateHiddenCards, moveCard, importCardImage, initCards, libraryPath, listCards, renameVaultImage, resolveInLibrary, saveCard, setCardsVault, setLibrary, updateInventory, updateSheetStats,
 } from './cards';
 import { accountStatus, signIn, signOut } from './accounts';
 import { COVER_SUFFIX, IMAGE_EXT } from '../shared/vault';
@@ -50,6 +60,13 @@ import { importNameLists, listNameLists, namesDir } from './names';
 import { checkForUpdates, downloadUpdate, installUpdate } from './updates';
 import { buildMenu } from './menu';
 import { CARD_HANDOUT } from '../modules/handouts/types';
+import { restExpectation } from '../shared/rest';
+import { restCandidate, restSheets } from './rest';
+import type { RestTarget } from '../shared/rest';
+import { syncInspiration, withInspiration, type InspirationEdit } from '../modules/initiative/inspiration';
+import { syncFocus } from '../modules/initiative/concentration';
+import { changeConditions } from '../modules/initiative/conditions';
+import { changeHealth, setHealthSource, syncLocalHealth } from '../modules/initiative/health';
 import { setTableCards } from '../modules/initiative/table';
 import { createDraft, listDrafts, readDraft, renameDraft, writeDraft } from './mapdrafts';
 import { assetsDir, forgetMapAssets, listMapAssets, onMapAssetsChanged } from './mapassets';
@@ -77,6 +94,200 @@ const modules: Record<string, AnyModule> = Object.fromEntries(moduleList.map((m)
 // Другая папка данных, например для тестов: SG_USER_DATA=/путь npm run dev
 if (process.env['SG_USER_DATA']) app.setPath('userData', process.env['SG_USER_DATA']);
 
+// The browser returns to the running GM process that holds the one-time PKCE verifier.
+// The GM sees command permissions and temporary HP. Only confirmed HP enters the existing combat state.
+function combatLink(ref: CardRef) {
+  const adventure = lssRoom.view.adventure;
+  if (!adventure || state.adventures?.current !== adventure || ref.scope !== 'vault') return;
+  const card = getCard(ref);
+  if (!card || card.kind !== 'character' || card.system !== currentSystem(state.adventures) || card.roomPaused ||
+      !folderOf(ref)?.startsWith(adventure + '/')) return;
+  return linkedId(card);
+}
+let lastTargets = '';
+let displayConditions: Record<string, string[]> = {};
+function windowState(): AppState {
+  if (!Object.keys(displayConditions).length) return state;
+  return { ...state, initiative: { ...state.initiative, displayConditions } };
+}
+const sheetWindow = new LssSheetWindows(() => {
+  const control = getControlWindow();
+  if (control && !control.isDestroyed()) control.webContents.send('lss:changed', controlRoom());
+});
+function combatTargets() {
+  const links = state.initiative && lssRoom.view.adventure
+    ? healthTargets(state.initiative.combatants, c => combatLink(c.card!)) : {};
+  return { targets: lssRoom.view.write ? links : {}, conditionTargets: conditionTargets(lssRoom.view, links) };
+}
+function controlRoom(combat = combatTargets()) {
+  return { ...withInspiration(lssRoom.view, state.initiative?.inspiration), ...combat, sheetWindows: sheetWindow.status, autoSheet: settings.lssAutoSheet !== false };
+}
+
+// The card catalogue can contain thousands of entries. Reuse its immutable list
+// between room events and rebuild only when the catalogue or scope changes.
+let linkedCache: { cards: ReturnType<typeof listCards>; adventure: string; system: string; ids: Set<string> } | undefined;
+function syncSheetWindow() {
+  const view = lssRoom.view;
+  const adv = state.adventures;
+  let linked = new Set<string>();
+  if (view.write && view.adventure && view.adventure === adv?.current) {
+    const system = currentSystem(adv);
+    const cards = listCards();
+    if (linkedCache?.cards === cards && linkedCache.adventure === view.adventure && linkedCache.system === system) {
+      linked = linkedCache.ids;
+    } else {
+      for (const card of cards) {
+        if (card.roomPaused || !roomCandidate(card, view.adventure, system)) continue;
+        const id = linkedId(card);
+        if (id) linked.add(id);
+      }
+      linkedCache = { cards, adventure: view.adventure, system, ids: linked };
+    }
+  } else linkedCache = undefined;
+  sheetWindow.sync(view, getControlWindow(), linked, settings.lssAutoSheet !== false);
+}
+function publishRoom(force = false) {
+  const combat = combatTargets();
+  const { targets } = combat;
+  const current = state.initiative && syncInspiration(state.initiative, lssRoom.view);
+  const inspirationChanged = !!current && current !== state.initiative;
+  if (inspirationChanged) {
+    state.initiative = current;
+    saveVault();
+  }
+  const key = JSON.stringify([combat, current?.inspiration]);
+  if (force || key !== lastTargets) {
+    lastTargets = key;
+    if (!force) phoneRoomChanged(withInspiration(lssRoom.view, current?.inspiration));
+    getControlWindow()?.webContents.send('lss:changed', controlRoom(combat));
+  }
+  const live = lssRoom.view.status === 'live';
+  const labels = Object.keys(combat.conditionTargets).length ? displayConditionLabels(
+    state.initiative.combatants, combat.conditionTargets, live ? lssRoom.view.members : [],
+    importersOf(currentSystem(state.adventures)).find(i => i.id === 'lss')?.roomConditions,
+  ) : {};
+  const local = force && state.initiative ? syncLocalHealth(state.initiative) : state.initiative;
+  const synced = live && local && Object.keys(targets).length ? syncHealth(local, targets, lssRoom.view.members) : local;
+  const rules = state.adventures && systemOf(currentSystem(state.adventures)).tracker.concentration;
+  const next = synced && syncFocus(synced, rules, combat.conditionTargets, live ? lssRoom.view.members : []);
+  if (rules && next) for (const c of next.combatants) {
+    if (c.focus && labels[c.id]) labels[c.id]!.push(rules.name());
+  }
+  const changed = JSON.stringify(displayConditions) !== JSON.stringify(labels);
+  displayConditions = labels;
+  if (next === state.initiative) return changed || inspirationChanged;
+  state.initiative = next;
+  saveVault();
+  return true;
+}
+const lssRoom = new LssRoom(room => {
+  if (room.status === 'live' && room.adventure && room.adventure === state.adventures?.current) {
+    const system = currentSystem(state.adventures);
+    try {
+      initializeRoomWallets(room.adventure, system, room.members, importersOf(system).find(i => i.id === 'lss'));
+    } catch (error) { console.warn('Could not initialize character wallet', error); }
+  }
+  syncSheetWindow();
+  phoneRoomChanged(withInspiration(room, state.initiative?.inspiration));
+  void enqueue('initiative', async () => {
+    if (publishRoom(true)) broadcastState();
+  });
+}, (before, after, damage) => {
+  const id = Object.entries(combatTargets().targets).find(([, member]) => member === after.id)?.[0];
+  if (!id) return;
+  void enqueue('initiative', async () => {
+    if (combatTargets().targets[id] !== after.id || !lssRoom.view.members.includes(after)) return;
+    const next = roomDamage(state.initiative, id, before, after, damage);
+    if (next === state.initiative) return;
+    state.initiative = next;
+    saveVault();
+    broadcastState();
+  });
+});
+function receiveLss(url: string) {
+  if (!lssRoom.receive(url)) return;
+  const win = getControlWindow();
+  if (win?.isMinimized()) win.restore();
+  win?.show();
+  win?.focus();
+}
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  receiveLss(url);
+});
+const primary = !app.isPackaged || app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', (_event, argv) => {
+  const url = argv.find(arg => arg.startsWith('scrying-glass://'));
+  if (url) receiveLss(url);
+  else getControlWindow()?.focus();
+});
+app.on('before-quit', () => {
+  lssRoom.shutdown();
+  sheetWindow.stop();
+});
+ipcMain.handle('lss:room', (event, action?: RoomAction) => {
+  if (event.sender !== getControlWindow()?.webContents) throw new Error('GM only');
+  if (action === 'autoSheetOn' || action === 'autoSheetOff') {
+    const enabled = action === 'autoSheetOn';
+    const next = { ...settings, lssAutoSheet: enabled };
+    writeJsonAtomic(settingsFile(), next);
+    settings = next;
+    sheetWindow.setAutomatic(enabled);
+    syncSheetWindow();
+    publishRoom(true);
+  } else if (action) lssRoom.act(action);
+  return controlRoom();
+});
+
+ipcMain.handle('lss:sheetMemory', event => {
+  if (event.sender !== getControlWindow()?.webContents) throw new Error('GM only');
+  return sheetWindow.memoryMiB();
+});
+
+ipcMain.handle('lss:sheetWindow', (event, id: string, action: SheetWindowAction) => {
+  const control = getControlWindow();
+  if (!control || event.sender !== control.webContents) return false;
+  return sheetWindow.act(control, lssRoom.view, id, action);
+});
+
+// The GM sheet also works outside initiative. Recheck the link before sending.
+ipcMain.handle('lss:sheetCommand', (event, id: string, member: string, command: CombatCommand, expected?: string) => {
+  if (event.sender !== getControlWindow()?.webContents || !member || typeof id !== 'string') return 'unavailable';
+  const ref = { scope: 'vault' as const, id };
+  return lssRoom.health(member, command, () => {
+    const adv = state.adventures;
+    const card = getCard(ref);
+    return !!(vaultRoot && adv.current && adv.current === lssRoom.view.adventure && lssRoom.view.write &&
+      card?.kind === 'character' && card.system === currentSystem(adv) && !card.roomPaused &&
+      linkedId(card) === member && folderOf(ref)?.startsWith(adv.current + '/'));
+  }, expected === undefined ? undefined : () => {
+    const current = lssRoom.view.members.find(m => m.id === member);
+    return !!current && current.freshness === 'current' && restExpectation(current, command) === expected;
+  });
+});
+
+ipcMain.handle('lss:health', (event, id: string, member: string, amount: CombatCommand) => {
+  if (event.sender !== getControlWindow()?.webContents || !member) return 'unavailable';
+  return lssRoom.health(member, amount, () => combatTargets().targets[id] === member);
+});
+
+ipcMain.handle('lss:card', (event, request: RoomCardAction) => {
+  if (event.sender !== getControlWindow()?.webContents || !request?.member) return null;
+  return roomCard(request, () => {
+    const adv = state.adventures;
+    if (!vaultRoot || !adv.current || adv.current !== request.adventure || adv.current !== lssRoom.view.adventure) return null;
+    const system = currentSystem(adv);
+    const importer = importersOf(system).find(i => i.id === 'lss');
+    if (!importer?.roomStats) return null;
+    return {
+      root: vaultRoot, system, importer, member: lssRoom.view.members.find(m => m.id === request.member),
+      folder: vaultTree ? roleFolderHere(vaultTree, adv, 'party')?.path : undefined,
+      avatar: lssRoom.avatar(request.member),
+    };
+  });
+});
+
 // ---- Схема для картинок хранилища: sg-asset://v/<путь> ----
 protocol.registerSchemesAsPrivileged([
   { scheme: 'sg-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -87,6 +298,7 @@ const stateById = state as Record<string, unknown>;
 
 // ---------- Настройки приложения (не хранилища): какое хранилище открыто, недавние ----------
 interface AppSettings {
+  lssAutoSheet?: boolean;
   vault: string | null;
   recent: string[];
   // Папка библиотеки карточек (null — в папке данных приложения).
@@ -272,6 +484,7 @@ async function openVault(root: string | null): Promise<VaultState> {
   watcher = null;
   releaseVault();
   if (root) claimVault(root);
+  if (root !== vaultRoot) lssRoom.select(null);
   vaultRoot = root;
   vaultTree = root ? scanVault(root) : null;
   // Карточки версии 0.9 лежали в скрытой папке — переносим их в видимую папку бестиария.
@@ -468,10 +681,16 @@ function contentChanged() {
 
 // ---------- Рассылка состояния ----------
 function broadcastState() {
+  const adv = state.adventures;
+  lssRoom.select(vaultRoot, adv?.current && !adventureHidden(adv, adv.current) && !adv.supplements?.[adv.current] &&
+    importersOf(currentSystem(adv)).some(i => i.id === 'lss') ? adv.current : undefined);
+  publishRoom();
   // Another adventure may bring another theme.
   if (themeNow() !== themeApplied) applyTheme();
+  const snapshot = windowState();
   for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send('state:changed', state);
+    if (sheetWindow.owns(win)) continue;
+    win.webContents.send('state:changed', snapshot);
   }
   playersChanged();
 }
@@ -500,7 +719,7 @@ const ctx: ModuleContext = {
 };
 
 // ---------- IPC ----------
-ipcMain.handle('state:get', () => state);
+ipcMain.handle('state:get', windowState);
 
 // Любое изменение состояния идёт через действие модуля: dispatch(модуль, действие, данные).
 // Действия одного модуля выполняются строго по очереди. Иначе асинхронное действие (диалог, копирование
@@ -517,6 +736,22 @@ function runAction(id: string, name: string, payload: unknown): Promise<AppState
   const fn = mod?.actions[name];
   if (!mod || !fn) return Promise.resolve(state);
   return enqueue(id, async () => {
+    if (id === 'initiative' && name === 'setInspiration') {
+      const edit = payload as InspirationEdit;
+      const room = lssRoom.view;
+      if (!edit || room.status !== 'live' || !room.adventure || room.adventure !== state.adventures.current ||
+          edit.adventure !== room.adventure || !room.members.some(m => m.id === edit.member &&
+            m.freshness === 'current' && m.details?.inspiration === edit.source)) return state;
+    }
+    if (id === 'initiative' && name === 'concentration' &&
+        (payload as {system?: string} | undefined)?.system !== currentSystem(state.adventures)) return state;
+    if (id === 'initiative' && name === 'markDeathSave' && !systemOf(currentSystem(state.adventures)).tracker.deathSaves) return state;
+    // A click from an old local row must not edit the hidden SG state after a link becomes active.
+    if (id === 'initiative' && (name === 'toggleCondition' || name === 'setCondition' || name === 'changeConditions')) {
+      const row = payload as { id?: string; ref?: CardRef } | undefined;
+      if (row?.id && combatTargets().conditionTargets[row.id]) return state;
+      if (row?.ref && usesRoomConditions(lssRoom.view, combatLink(row.ref))) return state;
+    }
     const before = { ...stateById };
     stateById[id] = await fn(stateById[id], payload || {}, ctx);
     if (mod.persist) saveVault();
@@ -544,9 +779,109 @@ function reactTo(id: string, before: Record<string, unknown>) {
 
 ipcMain.handle('sounds:builtin', () => builtinSounds());
 
+function applyRest(targets: RestTarget[], valid: () => boolean) {
+  return enqueue('players', () => enqueue('initiative', async () => {
+    if (!valid()) return false;
+    const next = restSheets(state, targets);
+    if (!next) return false;
+    const previous = { initiative: state.initiative, players: state.players };
+    Object.assign(state, next);
+    try { saveVault(); }
+    catch (error) { Object.assign(state, previous); throw error; }
+    broadcastState();
+    return true;
+  }));
+}
+
+ipcMain.handle('players:restParty', event => {
+  if (event.sender !== getControlWindow()?.webContents || !vaultTree) return [];
+  const folder = roleFolderHere(vaultTree, state.adventures, 'party')?.path;
+  if (!folder) return [];
+  return listCards().flatMap(c => {
+    if (c.ref.scope !== 'vault' || !(c.folder === folder || c.folder?.startsWith(folder + '/'))) return [];
+    const row = restCandidate(state, c.ref);
+    if (!row) return [];
+    const id = combatLink(c.ref);
+    const room = lssRoom.view;
+    if (!usesRoomConditions(room, id)) return [row];
+    const member = room.status === 'live' && room.members.find(m => m.id === id);
+    const available = member && member.freshness === 'current' && member.details && member.current != null && member.max != null;
+    return [{ ...row, linked: true, hp: undefined, remote: available && member
+      ? { ...member, actions: room.write ? member.actions : [], heal: !!room.write && member.heal } : undefined }];
+
+  });
+});
+ipcMain.handle('players:rest', (event, targets: RestTarget[]) => {
+  const root = vaultRoot;
+  const adventure = state.adventures.current;
+  return applyRest(targets, () => !!root && root === vaultRoot && adventure === state.adventures.current &&
+    event.sender === getControlWindow()?.webContents);
+});
+
 ipcMain.handle('players:status', () => playerStatus());
 ipcMain.handle('players:setOn', (_event, on: boolean) => setPlayersOn(on));
+ipcMain.handle('players:lss', (event, token: string, allow: boolean) => {
+  if (event.sender !== getControlWindow()?.webContents || typeof token !== 'string') throw new Error('GM only');
+  return allowPhoneLss(token, allow);
+});
 ipcMain.handle('players:renew', (_event, ref: CardRef) => renewPlayer(ref));
+
+function saveAdvancement(request: AdvancementRequest) {
+  const previous = state.players;
+  const key = refKey(request.ref);
+  state.players = {
+    ...previous, advancements: { ...previous.advancements, [key]: request },
+    ...(request.relay ? { relayAdvancements: { ...previous.relayAdvancements, [key]: request } } : {}),
+  };
+  try {
+    saveVault();
+  } catch (error) {
+    state.players = previous;
+    throw error;
+  }
+  broadcastState();
+}
+
+function receiveRelayDraft(ref: CardRef, draft: RelayDelivery): Promise<RelayReceipt> {
+  const root = vaultRoot;
+  return enqueue('players', async () => {
+    if (!root || root !== vaultRoot) return 'busy';
+    const key = refKey(ref);
+    if (state.players.relayAdvancements?.[key]?.id === draft.id) return 'received';
+    if (state.players.advancements?.[key]?.status === 'pending') return 'busy';
+    const request = newAdvancement(ref, draft.changes, draft.id);
+    if (!request) return 'rejected';
+    saveAdvancement(request);
+    return 'received';
+  });
+}
+
+function submitAdvancement(ref: CardRef, raw: unknown): Promise<boolean> {
+  const root = vaultRoot;
+  return enqueue('players', async () => {
+    if (!root || root !== vaultRoot || state.players.advancements?.[refKey(ref)]?.status === 'pending') return false;
+    const request = newAdvancement(ref, raw);
+    if (!request) return false;
+    saveAdvancement(request);
+    return true;
+  });
+}
+
+ipcMain.handle('players:reviewAdvancement', (_event, ref: CardRef, id: string, review: AdvancementReview, note?: string): Promise<AdvancementResult> => {
+  const root = vaultRoot;
+  return enqueue('players', async () => {
+    if (!root || root !== vaultRoot || (review !== 'accepted' && review !== 'returned')) return 'unavailable';
+    const request = state.players.advancements?.[refKey(ref)];
+    if (!request || request.id !== id || request.status !== 'pending') return 'unavailable';
+    if (review === 'accepted') {
+      const result = acceptAdvancement(request);
+      if (result !== 'ok') return result;
+    }
+    const comment = typeof note === 'string' ? note.trim().slice(0, 1000) : '';
+    saveAdvancement({ ...request, status: review, ...(comment ? { comment } : {}) });
+    return 'ok';
+  });
+});
 
 ipcMain.handle('action', (_event, { module: id, name, payload }: { module: string; name: string; payload: unknown }) => runAction(id, name, payload));
 
@@ -1927,6 +2262,10 @@ ipcMain.handle('cards:list', () => listCards());
 ipcMain.handle('cards:get', (_event, ref) => getCard(ref));
 // folder — папка бестиария хранилища (путь внутри хранилища) для новых карточек и их картинок.
 ipcMain.handle('cards:save', (_event, { scope, card, folder }) => saveCard(scope, card, folder));
+ipcMain.handle('cards:sheetStats', (event, ref: CardRef, before: unknown, stats: unknown) =>
+  event.sender === getControlWindow()?.webContents && updateSheetStats(ref, before, stats));
+ipcMain.handle('cards:updateInventory', (_event, ref: CardRef, action: unknown) => updateInventory(ref, action, state.players.used[ref.id] ?? {}));
+ipcMain.handle('cards:inventorySuggestions', (_event, system: string, query: string) => inventorySuggestions(system, query));
 // Удалить карточку (с подтверждением). Картинки, которые есть только у неё и лежат в папке карточек,
 // удаляются, если оставить галочку. true — удалили.
 ipcMain.handle('cards:delete', async (_event, ref: CardRef) => {
@@ -2063,9 +2402,15 @@ ipcMain.handle('importers:signIn', async (_event, importer: string) => {
   const a = importerAccount(importer);
   if (!a) return null;
   await signIn(a.imp.id, a.account, a.imp.title);
-  return accountStatus(a.imp.id, a.account);
+  const account = await accountStatus(a.imp.id, a.account);
+  if (a.imp.id === 'lss' && account.signedIn) {
+    sheetWindow.signedIn();
+    syncSheetWindow();
+  }
+  return account;
 });
 ipcMain.handle('importers:signOut', async (_event, importer: string) => {
+  if (importer === 'lss') sheetWindow.signOut();
   if (importerAccount(importer)) await signOut(importer);
 });
 ipcMain.handle('importers:fetchTable', (_event, importer: string) => fetchImporterTable(importer));
@@ -2170,7 +2515,9 @@ ipcMain.handle('window:setTitleBar', (_event, on: boolean) => {
   if (frameNow() !== frame) {
     frame = frameNow();
     setTimeout(() => {
+      sheetWindow.stop();
       recreateControlWindow(frame, overlayColors());
+      syncSheetWindow();
       applyTheme();
     }, 50);
   }
@@ -2255,6 +2602,8 @@ ipcMain.handle('display:status', () => getDisplayTargets());
 
 // ---------- Запуск ----------
 app.whenReady().then(async () => {
+  if (!primary) return;
+  if (app.isPackaged && process.platform === 'win32') app.setAsDefaultProtocolClient('scrying-glass');
   for (const mod of Object.values(modules)) stateById[mod.id] = mod.initialState;
   loadSettings();
   loadSystemPacks(settings.library ?? defaultLibrary());
@@ -2262,6 +2611,7 @@ app.whenReady().then(async () => {
   initCards(settings.library ?? defaultLibrary());
   let activePuzzle: ActivePuzzle | null = null;
   initPlayers({
+    lssCommand: (member, command, valid) => lssRoom.health(member, command, valid),
     file: path.join(app.getPath('userData'), 'players.json'),
     root: path.join(__dirname, '../renderer'),
     state: () => state,
@@ -2269,9 +2619,24 @@ app.whenReady().then(async () => {
     resolveInVault,
     thumbnail,
     dispatch: (name, payload) => runAction('players', name, payload),
+    rest: (ref, request, valid) => applyRest([{ ref, request }], valid),
+    editSheet: (ref, action, valid) => enqueue('initiative', async () => {
+      if (!valid()) return false;
+      const next = 'name' in action ? changeConditions(state.initiative, { ref, edit: action })
+        : changeHealth(state.initiative, { ref, action });
+      if (next === state.initiative) return false;
+      state.initiative = next;
+      saveVault();
+      broadcastState();
+      return true;
+    }),
+    submitAdvancement,
+    receiveRelayDraft,
     roll: (who, roll) => getControlWindow()?.webContents.send('players:roll', who, roll),
     notify: (status) => {
-      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('players:status', status);
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!sheetWindow.owns(win)) win.webContents.send('players:status', status);
+      }
     },
     puzzleOf: () => activePuzzle,
     updatePuzzlePlay: async (play: Play) => {
@@ -2286,10 +2651,21 @@ app.whenReady().then(async () => {
     activePuzzle = data;
   });
   setTableCards(getCard);
+  setHealthSource(ref => {
+    const card = getCard(ref);
+    if (!card || card.kind !== 'character' || ref.scope === 'srd') return;
+    const room = lssRoom.view;
+    const id = linkedId(card);
+    if (id && !card.roomPaused && room.status !== 'idle' && room.adventure &&
+        folderOf(ref)?.startsWith(room.adventure + '/') &&
+        (room.status !== 'live' || room.members.some(m => m.id === id))) return;
+    return systemOf(card.system).healthMax?.(card.stats);
+  }, () => systemOf(currentSystem(state.adventures)).tracker.deathSaves);
   onCardsChanged(() => {
+    syncSheetWindow();
     playersChanged();
     // Cells of the tracker worked out from a card follow it.
-    if (state.initiative?.combatants.some((c) => c.card && c.side === 'party'))
+    if (state.initiative?.health || state.initiative?.combatants.some((c) => c.card && c.side === 'party'))
       void runAction('initiative', 'resync', { system: currentSystem(state.adventures), used: state.players?.used });
     // A sheet on the players' screen follows its card.
     if (state.handouts?.current?.startsWith(CARD_HANDOUT)) void runAction('handouts', 'refreshCard', {});

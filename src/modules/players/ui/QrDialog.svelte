@@ -1,5 +1,6 @@
 <!-- A character's QR code, big enough to scan across the table. ← → — the next character. -->
 <script lang="ts">
+  import PhonePermission from './PhonePermission.svelte';
   import { ChevronLeft, ChevronRight, Copy, Monitor, RefreshCw, X } from '@lucide/svelte';
   import { t } from '../../../renderer/lib/i18n.svelte';
   import { refKey } from '../../../shared/cards';
@@ -69,6 +70,7 @@
           </select>
         </label>
       {/if}
+      <PhonePermission {row} />
       <div class="actions">
         <button class="btn" onclick={copy}><Copy size={14} /> {copied ? t('pl.copied') : t('pl.copy')}</button>
         <button class="btn" onclick={toScreen}><Monitor size={14} /> {players.codes ? t('pl.codesOff') : t('pl.codesOn')}</button>

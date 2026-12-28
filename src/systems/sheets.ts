@@ -17,3 +17,8 @@ export async function sheetOf(card: Card, pack: boolean): Promise<Sheet> {
   const load = SHEETS[familyOf(card.system)]?.(card.stats);
   return (await (load?.() ?? (import('./GenericStats.svelte') as Promise<{ default: Sheet }>))).default;
 }
+
+export async function nativeAdvancementEditor(card: Card): Promise<Component<any> | null> {
+  if (familyOf(card.system) === 'dnd5e' && isDnd(card.stats)) return (await import('./dnd5e/CharacterEditor.svelte')).default;
+  return null;
+}

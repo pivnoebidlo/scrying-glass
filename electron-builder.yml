@@ -14,6 +14,9 @@ files:
 artifactName: ${name}-${version}-${os}-${arch}.${ext}
 # Публикацию делает workflow (gh release), сам electron-builder ничего не выкладывает.
 publish: null
+protocols:
+  - name: Scrying Glass
+    schemes: [scrying-glass]
 
 mac:
   category: public.app-category.role-playing-games

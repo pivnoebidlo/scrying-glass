@@ -94,6 +94,8 @@ export interface ColumnDef {
   type: ColumnType;
   title: Loc;
   max?: number;
+  // A number column holding the stocked amount. Each row has its own counter of spent units.
+  live?: LiveBy;
   // In a section of lines: a number with its sign (+3); how the cell looks.
   signed?: boolean;
   show?: ColumnShow;
@@ -201,7 +203,7 @@ export interface TrackerSpec {
 // The format this app writes. A pack remembers the format it was saved in (none — 1), so an app knows what it can
 // offer an older pack and can refuse to rewrite a newer one: it would lose what it doesn't know. `version` stays 1:
 // older apps refuse any other, and they read a newer pack well enough.
-export const PACK_FORMAT = 12;
+export const PACK_FORMAT = 14;
 
 export interface SystemPack {
   scryingGlass: 'system';
@@ -525,10 +527,11 @@ function fieldOf(x: unknown): FieldDef | null {
   }
   if (type === 'list') {
     const columns = Array.isArray(x['columns'])
-      ? x['columns'].flatMap((c) => {
+      ? x['columns'].flatMap<ColumnDef>((c) => {
           if (!isObj(c) || typeof c['key'] !== 'string' || !KEY_RE.test(c['key']) || !COLUMN_TYPES.includes(c['type'] as ColumnType)) return [];
           const t = locOf(c['title']);
-          return t ? [{ key: c['key'], type: c['type'] as ColumnType, title: t, ...(num(c['max']) ? { max: num(c['max']) } : {}), ...(c['signed'] === true ? { signed: true } : {}), ...(COLUMN_SHOWS.includes(c['show'] as ColumnShow) ? { show: c['show'] as ColumnShow } : {}), ...(CRIT_BYS.includes(c['crit'] as CritBy) ? { crit: c['crit'] as CritBy } : {}), ...(LINK_KINDS.includes(c['links'] as LinkKind) ? { links: c['links'] as LinkKind } : {}) }] : [];
+          const live = c['type'] === 'number' && c['show'] !== 'hidden' && (c['live'] === 'both' || c['live'] === 'gm') ? c['live'] : undefined;
+          return t ? [{ key: c['key'], type: c['type'] as ColumnType, title: t, ...(num(c['max']) ? { max: num(c['max']) } : {}), ...(live ? { live } : {}), ...(c['signed'] === true ? { signed: true } : {}), ...(COLUMN_SHOWS.includes(c['show'] as ColumnShow) ? { show: c['show'] as ColumnShow } : {}), ...(CRIT_BYS.includes(c['crit'] as CritBy) ? { crit: c['crit'] as CritBy } : {}), ...(LINK_KINDS.includes(c['links'] as LinkKind) ? { links: c['links'] as LinkKind } : {}) }] : [];
         })
       : [];
     if (!columns.length) return null;
@@ -730,17 +733,39 @@ export const liveLimit = (pack: SystemPack, stats: PackStats, f: FieldDef) =>
       ? Math.max(0, Math.round(evalFormula(pack, stats, f.key)))
       : (f.max ?? (f.type === 'dots' ? 5 : 0));
 
+export const hasLiveColumns = (f: FieldDef) => f.columns?.some((c) => c.live) ?? false;
+
+export function counterKey(f: FieldDef, c: ColumnDef, row: PackStats): string | undefined {
+  const id = row['_id'];
+  if (c.live && typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return `${f.key}:${c.key}:${id}`;
+}
+
 // What a card of the system tracks at the table.
 export function packResources(pack: SystemPack, stats: PackStats, kind: CardKind): SheetResources {
   // One card, many creatures: a stat block has no table.
   if (kind !== 'character') return { limits: {}, resets: {} };
-  const live = sectionsFor(pack, kind).flatMap((s) => s.fields).filter((f) => f.live && liveLimit(pack, stats, f) > 0);
+  const fields = sectionsFor(pack, kind).flatMap((s) => s.fields);
+  const live = fields.filter((f) => f.live && liveLimit(pack, stats, f) > 0);
   const limits = Object.fromEntries(live.map((f) => [f.key, liveLimit(pack, stats, f)]));
   const resets = (pack.resets ?? []).flatMap((r) => {
     const keys = r.fields.filter((k) => Object.hasOwn(limits, k));
     return keys.length ? [[r.id, keys] as const] : [];
   });
-  return { limits, resets: Object.fromEntries(resets), gmOnly: live.filter((f) => f.live === 'gm').map((f) => f.key) };
+  const counters: NonNullable<SheetResources['counters']> = {};
+  for (const f of fields) {
+    const rows = stats[f.key];
+    if (f.hidden || !hasLiveColumns(f) || !Array.isArray(rows)) continue;
+    for (const row of rows.filter(isObj)) {
+      for (const c of f.columns ?? []) {
+        const key = counterKey(f, c, row);
+        const limit = row[c.key];
+        if (key && typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 && limit <= (c.max ?? 9999)) {
+          counters[key] = { limit, ...(c.live === 'gm' ? { gmOnly: true } : {}) };
+        }
+      }
+    }
+  }
+  return { limits, resets: Object.fromEntries(resets), gmOnly: live.filter((f) => f.live === 'gm').map((f) => f.key), ...(Object.keys(counters).length ? { counters } : {}) };
 }
 
 // The languages a pack's texts are in (a text in one string — for any language: 'en', the window's fallback).
@@ -1006,7 +1031,7 @@ export function lineGroups(fields: FieldDef[]): FieldDef[][] {
   return out;
 }
 export const longColumn = (f: FieldDef) => f.columns?.find((c) => c.type === 'long');
-export const aloneOnLine = (f: FieldDef) => f.type === 'textarea' || f.type === 'slots' || !!f.chips || (f.type === 'list' && (!!f.rowLines || !!longColumn(f)));
+export const aloneOnLine = (f: FieldDef) => f.type === 'textarea' || f.type === 'slots' || !!f.chips || (f.type === 'list' && (!!f.rowLines || !!longColumn(f) || hasLiveColumns(f)));
 // The dice of a cell: {1d10+1} piercing plus {1d6} fire — their sum; a cell of plain dice as it is.
 export const cellDice = (text: string) => [...text.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!).join('+') || (diceOf(text.trim()) ? text.trim() : '');
 export const cellText = (text: string) => text.replace(/\{([^}]+)\}/g, '$1');

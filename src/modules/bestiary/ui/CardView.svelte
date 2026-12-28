@@ -14,10 +14,13 @@
   import { dispatch } from '../../../renderer/lib/store.svelte';
   import { openTab } from '../../../renderer/lib/nav';
   import { LANGUAGES, SIDE_TITLES, cardAsset, cardImageUrl, langName, sameRef, type Card, type CardRef, type CardSide, type CardSummary } from '../../../shared/cards';
+  import { currentSystem } from '../../../shared/adventures';
   import { importersOf, systemOf } from '../../../systems';
   import { paperOf, statsView, systemUi } from '../../../systems/ui';
   import { markdown } from '../../../renderer/lib/markdown';
   import { viewImage } from '../../../renderer/lib/view-image.svelte';
+  import GmConditions from '../../../renderer/lib/GmConditions.svelte';
+  import { provideSheetRef } from '../../../renderer/lib/sheetusage.svelte';
   import { bestiary } from './cards.svelte';
   import { addToInitiative } from './combat';
   import { folderLabel } from './places';
@@ -41,6 +44,8 @@
     ref,
     onselect,
     compact = false,
+    workspace = false,
+    onremoved,
     empty = '',
   }: {
     app: AppState;
@@ -49,8 +54,11 @@
     onselect: (ref: CardRef) => void;
     // Узкая выдвижная панель.
     compact?: boolean;
+    workspace?: boolean;
+    onremoved?: () => void;
     empty?: string;
   } = $props();
+  provideSheetRef(() => ref);
 
   // Полная карточка. loadedFor — для какой ссылки загружена (card = null при loadedFor — карточки нет).
   let card = $state.raw<Card | null>(null);
@@ -77,7 +85,15 @@
   // This card's sheet is on the players' screen.
   const sheetShown = $derived(!!summary && app.handouts.current === cardHandout(summary.ref));
   const versions = $derived(ref ? bestiary.versionsOf(ref) : []);
-  const Stats = $derived(card ? statsView(card.system, card.stats) : null);
+  const Stats = $derived.by(() => {
+    if (!card) return null;
+    const adventure = app.adventures.current;
+    const linked = card.roomCharacter || card.links?.['lss'];
+    const roomSheet = linked && card.kind === 'character' && adventure && summary?.ref.scope === 'vault' &&
+      summary.folder?.startsWith(adventure + '/') && card.system === currentSystem(app.adventures)
+      ? systemUi(card.system)?.roomSheet : undefined;
+    return roomSheet ?? statsView(card.system, card.stats);
+  });
   // The buttons the card's system adds, and its paper sheet for Telegram.
   const actions = $derived(summary ? (systemUi(summary.system)?.cardActions?.(summary, card) ?? []) : []);
   const paper = $derived(summary && card ? paperOf(card) : undefined);
@@ -111,6 +127,8 @@
   const togglePortrait = (asset: string) => dispatch('portraits', 'toggle', { path: asset });
 
   // Сторона в бою: из карточки, но перед добавлением её можно поменять.
+  let manage = $state(false);
+  const expanded = $derived(!workspace || manage);
   let side = $state<CardSide | null>(null);
   $effect(() => {
     void ref;
@@ -148,14 +166,25 @@
     };
   }
 </script>
-<div class="card-view" class:compact>
+<div class="card-view" class:compact class:workspace>
   {#if card && summary && Stats}
     {@const cref = summary.ref}
     <header>
+      {#if workspace && !manage && card.portraits[0]}
+        {@const main = card.portraits[0]}
+        <button class="avatar" title={t('best.zoom')} onclick={e => viewImage(cardAsset(cref.scope, main), e.currentTarget)}>
+          <img src={thumb(cardImageUrl(cref.scope, main), 180)} alt="" />
+        </button>
+      {/if}
       <div class="names">
         <h1>{card.name}</h1>
-        <div class="info faint">{info}</div>
+        {#if expanded}<div class="info faint">{info}</div>{/if}
         <div class="manage">
+          {#if workspace}
+            <button class="btn" aria-expanded={manage} onclick={() => manage = !manage}>
+              <MoreHorizontal size={14} /> {t('portraits.manage')}
+            </button>
+          {/if}
           {#if cref.scope === 'srd'}
             <button class="btn" title={t('best.editSrdHint')} onclick={() => bestiary.edit(cref)}
               ><Pencil size={13} /> {t('best.edit')}</button
@@ -169,69 +198,77 @@
               >
             {/if}
           {:else}
-            <button class="btn" onclick={() => bestiary.edit(cref)}><Pencil size={13} /> {t('best.edit')}</button>
-            <button class="btn" title={t('best.copyHint')} onclick={() => bestiary.copy(cref)}
-              ><Copy size={13} /> {t('best.makeCopy')}</button
-            >
-            <button class="btn" title={t('best.moveHint')} onclick={() => bestiary.move(cref)}
-              ><ArrowRightLeft size={13} /> {t('best.move')}</button
-            >
-            <!-- A player's character from another service (the system's importers): read a newer export. -->
-            {#if summary.kind === 'character'}
-              {#each importersOf(summary.system) as imp (imp.id)}
-                <button class="btn" title={t('best.fromExportHint', { source: imp.title })} onclick={(e) => updateFrom(e, cref, imp)}
-                  ><RefreshCw size={13} /> {t('best.fromExport', { source: imp.short })}</button
-                >
-              {/each}
+            <button class="btn" onclick={() => bestiary.edit(cref, workspace)}><Pencil size={13} /> {t(workspace ? 'portraits.fullEditor' : 'best.edit')}</button>
+            {#if expanded}
+              <button class="btn" title={t('best.copyHint')} onclick={() => bestiary.copy(cref)}
+                ><Copy size={13} /> {t('best.makeCopy')}</button
+              >
+              <button class="btn" title={t('best.moveHint')} onclick={async () => { const moved = await bestiary.move(cref); if (workspace && moved) onselect(moved); }}
+                ><ArrowRightLeft size={13} /> {t('best.move')}</button
+              >
+              <!-- A player's character from another service (the system's importers): read a newer export. -->
+              {#if summary.kind === 'character'}
+                {#each importersOf(summary.system) as imp (imp.id)}
+                  <button class="btn" title={t('best.fromExportHint', { source: imp.title })} onclick={(e) => updateFrom(e, cref, imp)}
+                    ><RefreshCw size={13} /> {t('best.fromExport', { source: imp.short })}</button
+                  >
+                {/each}
+              {/if}
+              <button class="icon-btn" title={t('best.delete')} onclick={async () => { if (await bestiary.remove(cref)) onremoved?.(); }}><Trash2 size={14} /></button>
             {/if}
-            <button class="icon-btn" title={t('best.delete')} onclick={() => bestiary.remove(cref)}><Trash2 size={14} /></button>
           {/if}
-          {#each actions as a (a.label)}
-            {@const Icon = a.icon}
-            <button class="btn" title={a.title} onclick={() => runAction(a.run)}><Icon size={13} /> {a.label}</button>
-          {/each}
+          {#if expanded}
+            {#each actions as a (a.label)}
+              {@const Icon = a.icon}
+              <button class="btn" title={a.title} onclick={() => runAction(a.run)}><Icon size={13} /> {a.label}</button>
+            {/each}
+          {/if}
           <button class="icon-btn" class:on={sheetShown} title={sheetShown ? t('best.removeFromScreen') : t('best.sheetToPlayers')} onclick={() => dispatch('handouts', 'toggleCard', { path: cardHandout(cref) })}><Monitor size={14} /></button>
           {#if playerRow}
             <button class="icon-btn" class:on={players.qr !== null} title={t('pl.showQr')} onclick={() => void players.show(playerRow)}><QrCode size={14} /></button>
           {/if}
-          {#if tgReady() && paper}
-            <button class="icon-btn" title={t('best.sendSheet')} onclick={() => sendToTelegram({ kind: 'card', ref: cref, title: summary.name })}><Send size={14} /></button>
+          {#if expanded}
+            {#if tgReady() && paper}
+              <button class="icon-btn" title={t('best.sendSheet')} onclick={() => sendToTelegram({ kind: 'card', ref: cref, title: summary.name })}><Send size={14} /></button>
+            {/if}
+            <button
+              class="icon-btn"
+              title={t('best.exportHint')}
+              onclick={() => window.api.exportCards({ refs: versions.map((v) => v.ref), name: summary.name })}
+            ><Upload size={14} /></button>
           {/if}
-          <button
-            class="icon-btn"
-            title={t('best.exportHint')}
-            onclick={() => window.api.exportCards({ refs: versions.map((v) => v.ref), name: summary.name })}
-          ><Upload size={14} /></button>
         </div>
         {#if actionStatus}<div class="action-status faint">{actionStatus}</div>{/if}
         <div class="actions">
-          <div class="langs">
-            {#each versions as v (v.ref.scope + v.ref.id)}
-              <button
-                class="chip"
-                class:active={sameRef(v.ref, summary.ref)}
-                title="{v.name} · {where(v)}"
-                onclick={() => onselect(v.ref)}
+          {#if expanded}
+            <div class="langs">
+              {#each versions as v (v.ref.scope + v.ref.id)}
+                <button
+                  class="chip"
+                  class:active={sameRef(v.ref, summary.ref)}
+                  title="{v.name} · {where(v)}"
+                  onclick={() => onselect(v.ref)}
+                >
+                  {langName(v.lang)}{#if versions.filter((x) => x.lang === v.lang).length > 1}<span class="where">
+                      · {where(v)}</span
+                    >{/if}
+                </button>
+              {/each}
+              <select
+                class="add-lang"
+                value=""
+                title={cref.scope === 'srd' ? t('best.translateSrd') : t('best.translate')}
+                onchange={(e) => {
+                  const l = e.currentTarget.value;
+                  e.currentTarget.value = '';
+                  if (l) bestiary.translate(cref, l);
+                }}
               >
-                {langName(v.lang)}{#if versions.filter((x) => x.lang === v.lang).length > 1}<span class="where">
-                    · {where(v)}</span
-                  >{/if}
-              </button>
-            {/each}
-            <select
-              class="add-lang"
-              value=""
-              title={cref.scope === 'srd' ? t('best.translateSrd') : t('best.translate')}
-              onchange={(e) => {
-                const l = e.currentTarget.value;
-                e.currentTarget.value = '';
-                if (l) bestiary.translate(cref, l);
-              }}
-            >
-              <option value="">{t('best.addLang')}</option>
-              {#each missingLangs as l (l)}<option value={l}>{langName(l)}</option>{/each}
-            </select>
-          </div>
+                <option value="">{t('best.addLang')}</option>
+                {#each missingLangs as l (l)}<option value={l}>{langName(l)}</option>{/each}
+              </select>
+            </div>
+          {/if}
           <div class="spacer"></div>
           <!-- Персонаж игрока в бою один и с хитами по листу. -->
           {#if summary.kind !== 'character'}
@@ -247,48 +284,54 @@
         </div>
       </div>
       <!-- Портреты — под шапкой одной полосой: сколько бы их ни было, шапка на месте, лишние прокручиваются. -->
-      <div class="strip">
-        <div class="portraits">
-          {#each card.portraits as p, i (p)}
-            {@const asset = cardAsset(cref.scope, p)}
-            {@const onScreen = app.portraits.onScreen.includes(asset)}
-            <div class="portrait" class:main={i === 0} class:on={onScreen} oncontextmenu={(e) => portraitActions(e, cref, p, asset, i, onScreen)} role="none">
-              <button class="pic" data-view={asset} title={t('best.zoom')} ondblclick={(e) => viewImage(asset, e.currentTarget)}
-                ><img src={thumb(cardImageUrl(cref.scope, p), 240)} alt="" /></button
-              >
-              <div class="p-actions">
-                <button class="icon-btn" class:on={onScreen} title={onScreen ? t('best.removeFromScreen') : t('best.showToPlayers')} onclick={() => togglePortrait(asset)}
-                  ><Monitor size={12} /></button
+      {#if expanded}
+        <div class="strip">
+          <div class="portraits">
+            {#each card.portraits as p, i (p)}
+              {@const asset = cardAsset(cref.scope, p)}
+              {@const onScreen = app.portraits.onScreen.includes(asset)}
+              <div class="portrait" class:main={i === 0} class:on={onScreen} oncontextmenu={(e) => portraitActions(e, cref, p, asset, i, onScreen)} role="none">
+                <button class="pic" data-view={asset} title={t('best.zoom')} ondblclick={(e) => viewImage(asset, e.currentTarget)}
+                  ><img src={thumb(cardImageUrl(cref.scope, p), 240)} alt="" /></button
                 >
-                <button class="icon-btn" title={t('action.more')} onclick={(e) => portraitActions(e, cref, p, asset, i, onScreen)}><MoreHorizontal size={12} /></button>
+                <div class="p-actions">
+                  <button class="icon-btn" class:on={onScreen} title={onScreen ? t('best.removeFromScreen') : t('best.showToPlayers')} onclick={() => togglePortrait(asset)}
+                    ><Monitor size={12} /></button
+                  >
+                  <button class="icon-btn" title={t('action.more')} onclick={(e) => portraitActions(e, cref, p, asset, i, onScreen)}><MoreHorizontal size={12} /></button>
+                </div>
               </div>
-            </div>
-          {/each}
+            {/each}
+          </div>
+          <div class="add-portrait" class:main={!card.portraits.length}>
+            <button
+              class="add-btn"
+              title={cref.scope === 'srd' ? t('best.srdPortrait') : t('best.addPortrait')}
+              onclick={() => (portraitMenu = !portraitMenu)}><ImagePlus size={16} /></button
+            >
+            {#if portraitMenu}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="menu-backdrop" onclick={() => (portraitMenu = false)}></div>
+              <div class="menu">
+                <button disabled={!app.vault.tree} onclick={() => ((portraitMenu = false), (picking = true))}><FolderOpen size={13} /> {t('best.fromVault')}</button>
+                <button onclick={() => ((portraitMenu = false), bestiary.addPortrait(cref, undefined, true))}><ClipboardPaste size={13} /> {t('best.fromClipboard')}</button>
+                <button onclick={() => ((portraitMenu = false), bestiary.addPortrait(cref))}><HardDrive size={13} /> {t('best.fromDisk')}</button>
+              </div>
+            {/if}
+          </div>
         </div>
-        <div class="add-portrait" class:main={!card.portraits.length}>
-          <button
-            class="add-btn"
-            title={cref.scope === 'srd' ? t('best.srdPortrait') : t('best.addPortrait')}
-            onclick={() => (portraitMenu = !portraitMenu)}><ImagePlus size={16} /></button
-          >
-          {#if portraitMenu}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div class="menu-backdrop" onclick={() => (portraitMenu = false)}></div>
-            <div class="menu">
-              <button disabled={!app.vault.tree} onclick={() => ((portraitMenu = false), (picking = true))}><FolderOpen size={13} /> {t('best.fromVault')}</button>
-              <button onclick={() => ((portraitMenu = false), bestiary.addPortrait(cref, undefined, true))}><ClipboardPaste size={13} /> {t('best.fromClipboard')}</button>
-              <button onclick={() => ((portraitMenu = false), bestiary.addPortrait(cref))}><HardDrive size={13} /> {t('best.fromDisk')}</button>
-            </div>
-          {/if}
-        </div>
-      </div>
+      {/if}
     </header>
 
+    {#if card.kind === 'character' && Stats !== systemUi(card.system)?.roomSheet}
+      <GmConditions system={card.system} />
+    {/if}
+    {#if workspace}<Stats {card} />{/if}
     {#if card.description?.trim()}
       <div class="description">{@html markdown(card.description)}</div>
     {/if}
 
-    <Stats {card} />
+    {#if !workspace}<Stats {card} />{/if}
 
     {#if card.notes}
       <h3>{t('best.notes')}</h3>
@@ -316,6 +359,13 @@
   .card-view {
     padding: 16px 24px 32px;
   }
+  .avatar { padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+  .avatar img { display: block; width: 58px; height: 72px; border-radius: var(--radius-m); object-fit: cover; }
+  .workspace header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+  .workspace .names { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .workspace h1, .workspace .info { width: 100%; }
+  .workspace .actions { margin: 0; }
+  .workspace .strip { margin: 0; width: 100%; }
   /* В узкой выдвижной панели портреты поменьше. */
   .compact {
     padding: 12px 16px 24px;

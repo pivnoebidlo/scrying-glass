@@ -6,7 +6,7 @@ import { BrowserWindow, session } from 'electron';
 import type { AccountStatus, ImporterAccount } from '../systems/importer';
 import { getControlWindow } from './windows';
 
-const sessionOf = (id: string) => session.fromPartition(`persist:account-${id}`);
+export const sessionOf = (id: string) => session.fromPartition(`persist:account-${id}`);
 
 // The expiry of a JWT (ms), none — not a JWT or no `exp`.
 function expiry(token: string): number | undefined {

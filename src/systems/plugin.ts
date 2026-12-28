@@ -2,10 +2,12 @@
 // the core. Shared part — pure, read by the core and by the windows; the windows' part (views, editors, tools…) is
 // `SystemUi` in systems/ui.ts. The core knows no system by name: it asks the plugins (systems/plugins.ts).
 // Systems described by packs (systems/packs.ts) need no plugin; a plugin may add to a pack's family later.
-import type { SheetResources } from '../shared/players';
+import type { PlayerUsage, SheetResources } from '../shared/players';
+import type { InventoryItem } from '../shared/inventory';
 import type { SystemDef } from '.';
 import type { FieldValue, TypeDef } from '../shared/entrytypes';
 import type { CardImporter } from './importer';
+import type { AdvancementField } from '../shared/advancement';
 
 export interface SystemPlugin {
   // The family: editions of one game (D&D 5e 2014 and 2024).
@@ -22,6 +24,15 @@ export interface SystemPlugin {
   sheetEntries?: string[];
   // What a character's sheet tracks at the table (shared/players.ts; D&D: spell slots, a long rest).
   sheetResources?(stats: unknown): SheetResources;
+  advancementFields?: string[];
+  characterAdvancement?: { fields: AdvancementField[]; enabled(stats: unknown): boolean };
+  inventory?: {
+    itemTypes: string[];
+    equip?: boolean;
+    adjustCoins?(stats: unknown, coin: string, delta: number): object | null;
+    legacySection?: string;
+    legacy?(stats: unknown, usage: PlayerUsage): InventoryItem[];
+  };
   // Importers of characters from other services (D&D: Long Story Short).
   importers?: CardImporter[];
   // What of the core its systems use (shared/features.ts).

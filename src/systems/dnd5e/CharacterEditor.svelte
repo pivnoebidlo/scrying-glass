@@ -1,6 +1,8 @@
 <!-- Редактор листа персонажа игрока D&D 5e. Что считается само (бонус мастерства, инициатива, СЛ заклинаний,
      бонусы навыков), показано подсказкой в пустом поле; вписанное число заменяет расчёт. -->
 <script lang="ts">
+  import Recovery from './Recovery.svelte';
+  import { origins, MAX_USES } from './features';
   import { markdownKeys } from '../../renderer/lib/markdownKeys';
   import { locale, t } from '../../renderer/lib/i18n.svelte';
   import { labels } from '../../shared/i18n';
@@ -10,7 +12,7 @@
     CHARACTER_TEXTS, characterInitiative, characterPb, saveBonus, skillBonus, totalLevel, type CharacterText, type Dnd5eCharacter,
   } from './character';
 
-  let { stats = $bindable() }: { stats: Dnd5eCharacter; system: string } = $props();
+  let { stats = $bindable(), advancement = false }: { stats: Dnd5eCharacter; system: string; advancement?: boolean } = $props();
 
   const lb = $derived(dict(locale.lang));
   const ABILITY_NAMES = labels<Ability>(ABILITIES, 'dnd.ability');
@@ -19,6 +21,7 @@
   // Placeholders: only some texts have one.
   const TEXT_PH: Partial<Record<CharacterText, string>> = labels(['features', 'traits', 'proficiencies', 'equipment', 'attacks', 'background', 'quests'], 'dnd.textPh');
   const TEXT_TITLES = labels<CharacterText>(CHARACTER_TEXTS, 'dnd.text');
+  const ADVANCEMENT_TEXTS: CharacterText[] = ['features', 'traits', 'proficiencies', 'attacks'];
   const alignments = $derived(t('dnd.alignments').split('|'));
 
   // Число из поля или undefined, если поле пустое.
@@ -98,6 +101,7 @@
   const pb = $derived(characterPb({ ...stats, pb: undefined }));
 </script>
 
+{#if !advancement}
 <datalist id="dnd-char-alignments">{#each alignments as a (a)}<option value={a}></option>{/each}</datalist>
 
 <section>
@@ -130,21 +134,22 @@
     {/each}
   </div>
 </section>
+{/if}
 
-<section>
+<section class:advancement>
   <h4>{t('dnd.ce.classes')} <span class="hint">{t('dnd.ce.level', { n: totalLevel(stats) })}</span></h4>
   {#each stats.classes as c, i (i)}
-    <div class="row-line">
-      <input class="grow" type="text" placeholder={t('dnd.ce.classPh')} bind:value={c.name} />
-      <input class="grow" type="text" placeholder={t('dnd.ce.subclassPh')} bind:value={c.subclass} />
-      <input class="lvl" type="number" min="1" max="20" title={t('dnd.ce.classLevelHint')} bind:value={c.level} />
+    <div class="row-line class-row">
+      <input class="grow" type="text" placeholder={t('dnd.ce.classPh')} aria-label={t('dnd.ce.classPh')} bind:value={c.name} />
+      <input class="grow subclass" type="text" placeholder={t('dnd.ce.subclassPh')} aria-label={t('dnd.ce.subclassPh')} bind:value={c.subclass} />
+      <input class="lvl" type="number" min="1" max="20" title={t('dnd.ce.classLevelHint')} aria-label={t('dnd.ce.classLevelHint')} bind:value={c.level} />
       <button type="button" class="icon-btn" title={t('dnd.ce.removeClass')} disabled={stats.classes.length === 1} onclick={() => stats.classes.splice(i, 1)}><Trash2 size={14} /></button>
     </div>
   {/each}
   <button type="button" class="btn" onclick={() => stats.classes.push({ name: '', level: 1 })}><Plus size={14} /> {t('dnd.ce.multiclass')}</button>
 </section>
 
-<section>
+<section class:advancement>
   <h4>{t('dnd.ce.abilitiesSaves')}</h4>
   <div class="abilities">
     {#each ABILITIES as a (a)}
@@ -161,7 +166,7 @@
   </div>
 </section>
 
-<section>
+<section class:advancement>
   <h4>{t('dnd.skills')}</h4>
   <div class="skills">
     {#each Object.entries(SKILL_ABILITY).sort((a, b) => (lb.skills[a[0]] ?? '').localeCompare(lb.skills[b[0]] ?? '', 'ru')) as [k, a] (k)}
@@ -204,18 +209,18 @@
         onchange={(e) => setOptional('pb', e.currentTarget.value)}
       />
     </label>
-    <label class="check"><input
+    {#if !advancement}<label class="check"><input
         type="checkbox"
         checked={!!stats.inspiration}
         onchange={(e) => (e.currentTarget.checked ? (stats.inspiration = true) : delete stats.inspiration)}
-      /> {t('dnd.ce.inspiration')}</label>
+      /> {t('dnd.ce.inspiration')}</label>{/if}
   </div>
 </section>
 
-<section>
+<section class:advancement>
   <h4>{t('dnd.attacks')}</h4>
   {#each stats.attacks as a, i (i)}
-    <div class="row-line">
+    <div class="row-line attack-row">
       <input class="grow" type="text" placeholder={t('dnd.ce.attackPh')} bind:value={a.name} />
       <input class="short" type="text" placeholder="+5" title={t('dnd.ce.bonusHint')} bind:value={a.bonus} />
       <input class="grow" type="text" placeholder={t('dnd.ce.damagePh')} title={t('dnd.ce.damage')} bind:value={a.damage} />
@@ -258,6 +263,8 @@
         </div>
         <textarea use:markdownKeys
           rows={rows(sc.spells[lvl])}
+          aria-label={lvl === '0' ? t('dnd.cantrips') : t('dnd.levelN', { n: lvl })}
+          maxlength={advancement ? 8000 : undefined}
           placeholder={t('dnd.ce.spellsPh')}
           value={sc.spells[lvl] ?? ''}
           oninput={(e) => setSpells(lvl, e.currentTarget.value)}
@@ -283,6 +290,37 @@
   {/if}
 </section>
 
+{#if !advancement}
+<section>
+  <h4>{t('dnd.sh.features')}</h4>
+  <p class="hint">{t('dnd.feature.hint')}</p>
+  {#each stats.featureList ?? [] as feature, i (feature.id)}
+    <div class="note">
+      <div class="row-line feature">
+        <input class="grow title" aria-label={t('dnd.feature.name')} placeholder={t('dnd.feature.name')} bind:value={feature.name} />
+        <select aria-label={t('dnd.feature.origin')} bind:value={feature.origin}>
+          {#each origins as origin}<option value={origin}>{t(`dnd.feature.${origin}`)}</option>{/each}
+        </select>
+        <label class="field small">{t('dnd.feature.limit')}
+          <input type="number" placeholder="∞" min="1" max={MAX_USES} step="1" value={feature.uses ?? ''}
+            onchange={e => {
+              const input = e.currentTarget;
+              if (!input.value) delete feature.uses;
+              else if (input.validity.valid) feature.uses = input.valueAsNumber;
+              else input.value = feature.uses?.toString() ?? '';
+            }} />
+        </label>
+        <Recovery {feature} set={value => feature.recovery = value} />
+        <button type="button" class="icon-btn" title={t('dnd.delete')} onclick={() => stats.featureList?.splice(i, 1)}><Trash2 size={14} /></button>
+      </div>
+      <textarea use:markdownKeys rows={rows(feature.description)} aria-label={t('dnd.feature.description')}
+        placeholder={t('dnd.feature.description')} bind:value={feature.description}></textarea>
+    </div>
+  {/each}
+  <button type="button" class="btn" onclick={() => (stats.featureList ??= []).push({
+    id: crypto.randomUUID(), origin: 'class', name: '', description: '',
+  })}><Plus size={14}/> {t('dnd.feature.add')}</button>
+</section>
 <section>
   <h4>{t('dnd.ce.coins')}</h4>
   <div class="grid">
@@ -294,12 +332,15 @@
     {/each}
   </div>
 </section>
+{/if}
 
-{#each CHARACTER_TEXTS as k (k)}
+{#each advancement ? ADVANCEMENT_TEXTS : CHARACTER_TEXTS as k (k)}
   <section>
     <h4>{TEXT_TITLES[k]}</h4>
     <textarea use:markdownKeys
       rows={rows(stats.text[k])}
+      aria-label={TEXT_TITLES[k]}
+      maxlength={advancement ? 8000 : undefined}
       placeholder={TEXT_PH[k] || t('dnd.markupPh')}
       value={stats.text[k] ?? ''}
       oninput={(e) => setText(k, e.currentTarget.value)}
@@ -307,6 +348,7 @@
   </section>
 {/each}
 
+{#if !advancement}
 <section>
   <h4>{t('dnd.ce.ownNotes')}</h4>
   {#each stats.notes ?? [] as n, i (i)}
@@ -320,6 +362,7 @@
   {/each}
   <button type="button" class="btn" onclick={() => (stats.notes ??= []).push({ title: '', text: '' })}><Plus size={14} /> {t('dnd.ce.note')}</button>
 </section>
+{/if}
 
 <style>
   section {
@@ -339,6 +382,8 @@
     font-weight: 400;
     text-transform: none;
   }
+  .row-line.feature { flex-wrap: wrap; }
+  .feature .title { flex: 1 1 160px; }
   .grid {
     display: flex;
     flex-wrap: wrap;
@@ -392,6 +437,19 @@
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 6px;
+  }
+  @media (max-width: 520px) {
+    .advancement .abilities { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .advancement .skills { grid-template-columns: minmax(0, 1fr); }
+    .advancement .class-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 5ch auto;
+    }
+    .advancement .class-row .subclass { grid-column: 1 / -1; grid-row: 2; }
+    .advancement .class-row .lvl { width: 100%; }
+    .advancement .attack-row { flex-wrap: wrap; }
+    .advancement .attack-row .grow { flex-basis: 30%; }
+    .advancement .attack-row .short { width: 6ch; }
   }
   .ability {
     display: flex;

@@ -64,6 +64,7 @@
 </script>
 
 <h3>Long Story Short</h3>
+<p class="muted">{t('dnd.room.location')}</p>
 <div class="setting">
   <div class="info">
     <div class="name">{t('best.lssAccount')}</div>

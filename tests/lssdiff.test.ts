@@ -7,6 +7,48 @@ afterAll(() => setLang('en'));
 import type { Dnd5eCharacter } from '../src/systems/dnd5e/character';
 import { allIds, characterDiff, isEmptyDiff, lineId, mergeCharacter } from '../src/systems/dnd5e/diff';
 import { collectLssSpells, fromLss, lssWanted } from '../src/systems/dnd5e/lss';
+import { advancementChanges, applyAdvancement, invalidAdvancementFields, readAdvancement } from '../src/shared/advancement';
+import { sheetAdvancement } from '../src/systems/packs';
+
+describe('D&D mobile advancement', () => {
+  const fields = sheetAdvancement('dnd5e-2024');
+
+  it('updates multiclass levels, proficiencies and spells without replacing equipment or private notes', () => {
+    const before = { ...base, classes: [{ name: 'Плут', level: 4 }], text: { features: 'Первая черта', equipment: 'Кинжал' } };
+    const after = {
+      ...before, classes: [{ name: 'Плут', level: 4 }, { name: 'Волшебник', level: 1 }],
+      skills: { stealth: 2, arcana: 1 }, hpMax: 28,
+      spellcasting: { ability: 'int', slots: { 1: 2 }, spells: { 0: 'Свет', 1: 'Щит' } },
+      text: { features: 'Новая черта', equipment: 'Чужой предмет' }, notes: [{ title: 'Private', text: 'Hidden' }],
+    };
+    const changes = advancementChanges(fields, before, after);
+    expect(changes.map((c) => c.key)).toEqual(expect.arrayContaining(['classes', 'hpMax', 'skills.arcana', 'skills.perception', 'spellcasting', 'text.features']));
+    expect(changes.map((c) => c.key)).not.toContain('text.equipment');
+    expect(readAdvancement(changes, fields, before)).toEqual(changes);
+    const current = { ...before, text: { ...before.text, equipment: 'Посох' }, notes: [{ title: 'GM', text: 'Keep' }] };
+    const applied = applyAdvancement(fields, current, changes);
+    expect(applied).toMatchObject({
+      classes: after.classes, hpMax: 28, spellcasting: after.spellcasting, text: { equipment: 'Посох', features: 'Новая черта' }, notes: current.notes,
+    });
+    expect(applied?.['skills']).toEqual({ stealth: 2, arcana: 1 });
+    expect(applyAdvancement(fields, { ...current, skills: { ...current.skills, arcana: 2 } }, changes)).toBeNull();
+  });
+
+  it('uses the same fields for the 2014 edition and rejects incomplete or forged draft fields', () => {
+    expect(sheetAdvancement('dnd5e-2014')).toEqual(fields);
+    expect(invalidAdvancementFields(fields, { ...base }, { ...base, classes: [{ name: 'Плут' }] }).map((f) => f.key)).toEqual(['classes']);
+    expect(readAdvancement([{ key: 'text.equipment', before: base.text.equipment, after: 'Hidden' }], fields, { ...base })).toBeNull();
+    expect(readAdvancement([{ key: 'spellcasting', before: null, after: { ability: 'int', slots: { 10: 1 }, spells: {} } }], fields, { ...base })).toBeNull();
+  });
+
+  it('shows the changed spell rank in the review without repeating the other ranks', () => {
+    const field = fields.find((field) => field.key === 'spellcasting')!;
+    const before = { ability: 'int', slots: { 1: 4, 2: 3 }, spells: { 1: 'Щит', 2: 'Туманный шаг' } };
+    const after = { ability: 'int', slots: { ...before.slots, 3: 2 }, spells: { ...before.spells, 3: 'Огненный шар' } };
+    expect(field.display!(before, 'ru', after)).toBe('—');
+    expect(field.display!(after, 'ru', before)).toBe('3-й уровень · ячеек 2 · Огненный шар');
+  });
+});
 
 const base: Dnd5eCharacter = {
   classes: [{ name: 'Плут', level: 3 }],

@@ -47,6 +47,8 @@ export const refreshed = (c: Combatant): Combatant => ({
   ...c,
   init: null,
   hp: c.maxHp,
+  deathSaves: undefined,
+  focus: undefined,
   conditions: [],
   out: false,
   ...(c.stress ? { stress: c.stress.map((t) => ({ ...t, boxes: t.boxes.map(() => false) })) } : {}),

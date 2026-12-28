@@ -48,6 +48,7 @@ export const samePlace = (a: Place | null | undefined, b: Place | null | undefin
 // Открытая в редакторе карточка. original — что правим (null — новая или копия). folder — папка бестиария
 // для карточки хранилища (туда же ложатся картинки с диска).
 export interface Draft {
+  fromCharacters?: boolean;
   scope: CardScope;
   folder?: string;
   card: Card;
@@ -340,10 +341,12 @@ class Bestiary {
   }
 
   // Встроенная карточка правится на месте: правка ляжет в библиотеку и заменит её везде (main/cards.ts).
-  async edit(ref: CardRef) {
+  async edit(ref: CardRef, fromCharacters = false) {
     const c = await window.api.getCard(ref);
     const place = ref.scope === 'srd' ? { scope: 'srd' as const } : placeOf(this.all.find((x) => sameRef(x.ref, ref)));
-    if (c && place) this.open({ ...place, original: ref, card: structuredClone(c) });
+    if (!c || !place || this.saving || (this.draft && !this.cancel())) return;
+    if (fromCharacters) this.select(ref);
+    this.open({ ...place, original: ref, card: structuredClone(c), fromCharacters });
   }
 
   // Убрать правку встроенной карточки (спросит ядро).
@@ -367,6 +370,7 @@ class Bestiary {
     const saved = await window.api.moveCard(ref, place.scope, place.folder);
     if (saved && sameRef(ref, this.peeked)) this.peeked = saved;
     else if (saved) this.select(saved);
+    return saved;
   }
 
   // Перевод на другой язык: копия текущей версии, связанная с оригиналом группы. Перевод встроенной
@@ -474,9 +478,10 @@ class Bestiary {
 
   // Удаление спрашивает ядро: заодно предлагает удалить картинки, которые есть только у этой карточки.
   async remove(ref: CardRef) {
-    if (!(await window.api.deleteCard(ref))) return;
+    if (!(await window.api.deleteCard(ref))) return false;
     if (sameRef(ref, this.selected)) this.select(null);
     if (sameRef(ref, this.peeked)) this.peeked = null;
+    return true;
   }
 
   // Импорт файлов карточек в выбранное место. Возвращает сообщение для пользователя или null.

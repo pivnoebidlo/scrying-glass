@@ -18,3 +18,4 @@ window.api.onFullscreen((on) => (document.documentElement.dataset['fullscreen'] 
 
 await connect({ displays: true });
 mount(App, { target: document.body });
+window.api.controlReady();

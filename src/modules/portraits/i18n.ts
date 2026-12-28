@@ -3,6 +3,10 @@ import type { Messages } from '../../shared/i18n/core';
 
 export const en = {
   'portraits.party': 'party',
+  'portraits.openSheet': 'Open sheet',
+  'portraits.back': 'Back to characters',
+  'portraits.fullEditor': 'Full editor',
+  'portraits.manage': 'Manage character',
   'portraits.monsters': 'monsters',
   'portraits.plate.shadow': 'Shadow',
   'portraits.plate.ribbon': 'Ribbon',
@@ -57,6 +61,10 @@ export const en = {
 
 export const ru: Messages<typeof en> = {
   'portraits.party': 'партия',
+  'portraits.openSheet': 'Открыть лист',
+  'portraits.back': 'К персонажам',
+  'portraits.fullEditor': 'Полный редактор',
+  'portraits.manage': 'Управление персонажем',
   'portraits.monsters': 'монстры',
   'portraits.plate.shadow': 'Тень',
   'portraits.plate.ribbon': 'Лента',

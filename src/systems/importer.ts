@@ -28,6 +28,12 @@ export interface CardImporter {
   detect(json: unknown): boolean;
   // table — the importer's data from the library (below), {} when none.
   read(json: unknown, table: Record<string, unknown>): ImportedCard;
+  // Locally edited fields this service does not provide.
+  keepStats?: string[];
+  sheetConditionNames?(details: import('../shared/players').PhoneSheet['details']): string[];
+  roomConditions?(member: import('../shared/lssRoom').RoomMember): string[];
+  initWallet?(member: import('../shared/lssRoom').RoomMember, base: unknown): unknown;
+  roomStats?(member: import('../shared/lssRoom').RoomMember, base?: unknown): unknown;
   // The character's page in the service.
   url?(linkId: string): string;
   // The importer's data (LSS: spell numbers → names): a file of the library, filled by the GM's account (below) —

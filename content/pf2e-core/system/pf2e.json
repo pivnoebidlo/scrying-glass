@@ -1,7 +1,7 @@
 {
  "scryingGlass": "system",
  "version": 1,
- "format": 11,
+ "format": 13,
  "id": "pf2e",
  "family": "pf2e",
  "title": "Pathfinder 2e",
@@ -1800,6 +1800,46 @@
      "max": 9999,
      "hideZero": true,
      "join": ","
+    }
+   ]
+  },
+  {
+   "id": "consumables",
+   "title": {
+    "en": "Consumables",
+    "ru": "Расходники"
+   },
+   "kinds": [
+    "character"
+   ],
+   "fields": [
+    {
+     "key": "consumables",
+     "title": {
+      "en": "Consumables",
+      "ru": "Расходники"
+     },
+     "type": "list",
+     "columns": [
+      {
+       "key": "name",
+       "title": {
+        "en": "Item",
+        "ru": "Предмет"
+       },
+       "type": "text"
+      },
+      {
+       "key": "stock",
+       "title": {
+        "en": "Stocked",
+        "ru": "Запас"
+       },
+       "type": "number",
+       "live": "both",
+       "max": 9999
+      }
+     ]
     }
    ]
   }

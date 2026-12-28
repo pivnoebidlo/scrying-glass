@@ -18,6 +18,22 @@ presigned links, so the service itself carries no big traffic.
 - **Files** are at `<prefix>packs/<author>/<id>/<version>.sgpack` (and `.jpg` covers). The bucket stays private:
   downloads go by presigned links too.
 
+## Player relay prototype
+
+The relay serves one explicitly shared character and stores advancement requests in SQLite. The player's browser can
+send a draft while the GM app is closed. When the GM reconnects over WebSocket, the request appears in the review
+panel and the approved sheet is published back to the browser. The private link grants access to the shared sheet.
+
+Build the app and install the server dependencies with `npm run build` and `npm ci --prefix server`. Set
+`SG_RELAY_KEY` to a random base64url secret of at least 32 characters and `SG_RELAY_DB` to a persistent SQLite path, then
+run `npm --prefix server run relay`. It defaults to `127.0.0.1:47830`. Launch the GM app with the same secret,
+`SG_RELAY_URL=http://127.0.0.1:47830`, `SG_RELAY_VAULT` set to the absolute vault path and `SG_RELAY_CARD` set to the
+card ID. Copy the remote sheet link from the right-click menu for that player.
+
+For testing from different networks, put the relay behind an HTTPS endpoint that forwards WebSocket upgrades.
+`SG_RELAY_HOST` and `SG_RELAY_PORT` configure the listener. The prototype exposes the sheet for reading and accepts
+advancement drafts.
+
 ## API (v1)
 
 | Request | |

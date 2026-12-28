@@ -2,11 +2,12 @@
      card's language. A field with a roll is a button (Shift — advantage, Alt — disadvantage, where it matters); a list
      with a roll rolls by its rows. -->
 <script lang="ts">
+  import { indexSheet, type SheetLink } from '../../renderer/lib/sheetnav.svelte';
   import { t } from '../../renderer/lib/i18n.svelte';
   import type { Card } from '../../shared/cards';
   import { modeOf, rolls } from '../../renderer/lib/rolls.svelte';
   import { usedAfter } from '../../shared/players';
-  import { addMarks, aloneOnLine, boxesOf, boxMark, clickMarks, fieldMap, heavyOf, insideTracks, pairFields, type TwoMarks, cellDice, cellText, evalFormula, lineGroups, loc, longColumn, packResources, sectionsFor, signedNum, slotGroups, tabsOf, type ColumnDef, type FieldDef, type PackSlot, type PackStats, type SystemPack } from '../../shared/syspack';
+  import { addMarks, aloneOnLine, boxesOf, boxMark, clickMarks, counterKey, fieldMap, hasLiveColumns, heavyOf, insideTracks, pairFields, type TwoMarks, cellDice, cellText, evalFormula, lineGroups, loc, longColumn, packResources, sectionsFor, signedNum, slotGroups, tabsOf, type ColumnDef, type FieldDef, type PackSlot, type PackStats, type SystemPack } from '../../shared/syspack';
   import { Dices } from '@lucide/svelte';
   import { entryHtml } from '../../renderer/lib/entry/markup';
   import { escape } from '../../renderer/lib/markdown';
@@ -14,6 +15,9 @@
   import { spellLinks } from '../../renderer/lib/namelinks';
   import { sheetHost } from '../../renderer/lib/sheetusage.svelte';
   import { packOf } from '../packs';
+  import UsageCounter from '../../renderer/lib/UsageCounter.svelte';
+  import Inventory from '../../renderer/lib/Inventory.svelte';
+  import { hasInventory, legacyInventorySection, sheetInventory } from '..';
 
   // draft — a pack not saved yet (the builder's preview); otherwise the card's system.
   let { card, draft }: { card: Card<PackStats>; draft?: SystemPack } = $props();
@@ -23,9 +27,9 @@
   const hostOf = sheetHost();
   const host = $derived(draft ? null : hostOf());
   const res = $derived(pack ? packResources(pack, card.stats ?? {}, card.kind) : null);
+  const used = $derived(host?.used(card) ?? {});
   const s = $derived.by(() => {
     const out: PackStats = { ...card.stats };
-    const used = host?.used(card) ?? {};
     for (const [k, limit] of Object.entries(res?.limits ?? {})) if (used[k] !== undefined) out[k] = Math.min(used[k]!, limit);
     return out;
   });
@@ -67,7 +71,10 @@
             : !(f.hideZero && num(f) === 0);
   const wide = (f: FieldDef) => f.type === 'textarea' || f.type === 'list' || f.type === 'tags' || f.type === 'slots';
   // A table keeps its empty cells: the fields fill it by their place.
-  const sections = $derived(sectionsFor(pack, card.kind).map((sec) => (sec.view === 'grid' ? sec : { ...sec, fields: sec.fields.filter(filled) })).filter((sec) => sec.fields.length));
+  const legacyInventory = $derived(!draft && card.kind === 'character' ? legacyInventorySection(card.system) : undefined);
+  const sections = $derived(sectionsFor(pack, card.kind)
+    .filter((sec) => sec.id !== legacyInventory)
+    .map((sec) => (sec.view === 'grid' ? sec : { ...sec, fields: sec.fields.filter(filled) })).filter((sec) => sec.fields.length));
 
   function roll(f: FieldDef, e: MouseEvent, row?: Record<string, unknown>, extra = 0, step = 0) {
     if (!f.roll) return;
@@ -166,6 +173,32 @@
   };
   const inlineValue = (f: FieldDef) => (f.signed ? signedNum(num(f)) : String(Math.round(num(f) * 100) / 100));
   const cell = (v: unknown) => (v === undefined || v === null || v === '' ? t('pack.empty') : String(v));
+
+  indexSheet(() => {
+    const links: SheetLink[] = [];
+    for (const sec of sections) {
+      const owner = split.tabs.find(x => split.of(x).includes(sec));
+      const jump = { target: 'section-' + sec.id, activate: () => { if (owner) tab = owner; } };
+      const label = L(sec.title) || owner || L(sec.fields[0]!.title);
+      links.push({ ...jump, label });
+      for (const f of sec.fields) {
+        if (!filled(f)) continue;
+        const value = ['number', 'formula', 'track', 'dots'].includes(f.type) ? inlineValue(f) : text(f);
+        const keywords = f.type === 'list' ? rows(f).map(row => rowName(f, row)).join(' ')
+          : f.type === 'slots' ? slots(f).map(x => x?.name).join(' ')
+          : f.type === 'tags' ? tags(f).join(' ') : '';
+        links.push({ ...jump, label: L(f.title), value, keywords, detail: true });
+      }
+    }
+    if (!draft && card.kind === 'character' && hasInventory(card.system)) {
+      links.push({ label: t('pack.inventory'), target: 'inventory' });
+      for (const item of sheetInventory(card, host?.used(card))) links.push({
+        label: item.name, value: '×' + item.quantity, target: 'item-' + item.id, detail: true,
+        itemId: host?.itemEntries?.includes(item.id) ? item.id : undefined,
+      });
+    }
+    return links;
+  });
 </script>
 
 {#snippet rowCells(f: FieldDef, row: Record<string, unknown>)}
@@ -243,14 +276,18 @@
     {:else}
       <table>
         <thead>
-          <tr>{#each visibleCols(f) as c (c.key)}<th>{L(c.title)}</th>{/each}</tr>
+          <tr>{#each visibleCols(f) as c (c.key)}<th class:counter-col={!!c.live}>{c.live ? t('pack.counterRemaining') : L(c.title)}</th>{/each}</tr>
         </thead>
         <tbody>
           {#each rows(f) as row, i (i)}
             <tr class:rolls={!!f.roll} title={f.roll ? t('pack.rollHint') : ''} onclick={(e) => roll(f, e, row)}>
-              {#each f.columns ?? [] as c (c.key)}
+              {#each visibleCols(f) as c (c.key)}
+                {@const key = counterKey(f, c, row)}
+                {@const counter = key ? res?.counters?.[key] : undefined}
                 <td>
-                  {#if c.type === 'dots'}
+                  {#if key && counter}
+                    <UsageCounter {card} {host} name={rowName(f, row)} counterKey={key} {counter} />
+                  {:else if c.type === 'dots'}
                     <span class="dots">{#each { length: c.max ?? 5 } as _, j (j)}<i class:on={j < Number(row[c.key] ?? 0)}></i>{/each}</span>
                   {:else}{cell(row[c.key])}{/if}
                 </td>
@@ -293,7 +330,7 @@
           {#each split.tabs as x (x)}<button role="tab" aria-selected={x === tabNow} class:active={x === tabNow} onclick={() => (tab = x)}>{x}</button>{/each}
         </div>
       {/if}
-      <section class:lines={sec.view === 'lines' || sec.view === 'grid'} class:titled={!!sec.view && !sec.noTitle}>
+      <section data-jump={'section-' + sec.id} class:lines={sec.view === 'lines' || sec.view === 'grid'} class:titled={!!sec.view && !sec.noTitle}>
         {#if !sec.noTitle}<h3>{L(sec.title)}</h3>{/if}
         {#if sec.view === 'grid' && sec.grid}
           {@const n = sec.grid.columns.length}
@@ -316,6 +353,8 @@
             {:else if first.type === 'textarea'}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <div class="md" use:spellLinks={first.links ?? null} onclick={(e) => onText(e, L(first.title))}>{@html md(first.bare ? text(first) : `**${L(first.title)}** ${text(first)}`)}</div>
+            {:else if hasLiveColumns(first)}
+              {@render wideField(first)}
             {:else if first.type === 'list' && longColumn(first)}
               {#each rows(first) as row, r (r)}
                 {@const name = String(row[shownCols(first)[0]?.key ?? ''] ?? '')}
@@ -385,6 +424,10 @@
         {/if}
       </section>
     {/each}
+    {#if !draft && card.kind === 'character' && hasInventory(card.system)}
+      <div data-jump="inventory"></div>
+      <Inventory {card} />
+    {/if}
   </article>
 {/if}
 
@@ -774,6 +817,9 @@
     flex: none;
     padding: 0 8px;
     line-height: 1.4;
+  }
+  .counter-col {
+    width: 1%;
   }
   .mark {
     width: 12px;

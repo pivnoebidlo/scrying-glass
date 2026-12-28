@@ -6,17 +6,29 @@ import type { Combatant } from '../modules/initiative/types';
 import { getLang, t } from '../shared/i18n';
 import { die } from '../shared/dice';
 import type { SheetResources } from '../shared/players';
-import { blankStats, entryLine, evalFormula, fieldMap, heavyOf, insideTracks, loc, packCombat, packResources, packSubtitle, type PackEntryType, type PackStats, type SystemPack } from '../shared/syspack';
+import { blankStats, entryLine, evalFormula, fieldMap, heavyOf, insideTracks, loc, packCombat, packResources, packSubtitle, sectionsFor, type PackEntryType, type PackStats, type SystemPack } from '../shared/syspack';
 import { COMMON_FIELDS, setPackTypes } from '../shared/compendium';
 import type { TypeDef } from '../shared/entrytypes';
 import { conditionValue, type CombatField, type TrackerDef } from './tracker';
-import { FAMILIES, pluginResources, systems, type SystemDef } from '.';
+import { advancementFieldKeys, FAMILIES, nativeAdvancement, pluginResources, systems, type SystemDef } from '.';
+import { packAdvancementField } from '../shared/advancement';
 
 const packs = new Map<string, SystemPack>();
 const families = new Set<string>();
 let registered: SystemPack[] | null = null;
 
 export const packOf = (id: string) => packs.get(id);
+export function advancementFields(pack: SystemPack) {
+  const keys = new Set(advancementFieldKeys(pack.id));
+  return sectionsFor(pack, 'character').flatMap((s) => s.fields.filter((f) => keys.has(f.key)).map(packAdvancementField));
+}
+
+export function sheetAdvancement(system: string, stats?: unknown) {
+  const pack = packOf(system);
+  if (pack) return advancementFields(pack);
+  const native = nativeAdvancement(system);
+  return native && (stats === undefined || native.enabled(stats)) ? native.fields : [];
+}
 export const isPackFamily = (family: string) => families.has(family);
 
 export function registerPacks(list: SystemPack[] | undefined) {

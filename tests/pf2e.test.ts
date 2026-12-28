@@ -4,16 +4,20 @@ import { degreeOf, parseDice, rollDamage } from '../src/shared/dice';
 import { conditionValue } from '../src/systems/tracker';
 import { budgetOf, creatureXp, threatOf } from '../src/shared/threat';
 import type { Pf2eStats } from '../src/systems/pf2e/stats';
-import { systemOf, familyOf } from '../src/systems';
-import { registerPacks } from '../src/systems/packs';
+import { systemOf, familyOf, sheetInventory } from '../src/systems';
+import { advancementFields, registerPacks } from '../src/systems/packs';
+import { advancementChanges, applyAdvancement, readAdvancement, rebaseAdvancement } from '../src/shared/advancement';
 import { validatePack, type SystemPack } from '../src/shared/syspack';
 import { upgradeCard } from '../src/shared/oldcards';
 import type { Card } from '../src/shared/cards';
 import { entrySubtitle, isEntrySourceUrl, type BuiltinBook, type Entry } from '../src/shared/compendium';
 import { fromPathbuilder, pathbuilderImporter, tableFields } from '../src/systems/pf2e/pathbuilder';
-import { packResources } from '../src/shared/syspack';
+import { counterKey, fieldMap, packResources } from '../src/shared/syspack';
+import { checkAction } from '../src/shared/players';
+import { changeItems, inventoryAction } from '../src/shared/inventory';
 import { hazardCombatant } from '../src/systems/pf2e/hazards';
 import initiative from '../src/modules/initiative/main';
+import players, { type PlayersState } from '../src/modules/players/main';
 import { defeated } from '../src/modules/initiative/order';
 import { run } from './helpers';
 
@@ -22,6 +26,86 @@ const PF = pack.threat!;
 const CONDITIONS = (pack.tracker.conditions?.list ?? []) as string[];
 const VALUED = (pack.tracker.conditions?.valued ?? []) as string[];
 registerPacks([pack]);
+
+describe('Pathfinder 2e: advancement drafts', () => {
+  const fields = advancementFields(pack);
+  const before = { level: 3, hp: 24, hero: 1, equipment: ['Bedroll'], skills: [{ name: 'Acrobatics', mod: 5, prof: 'T', rank: 1 }] };
+  const after = { ...before, level: 4, hp: 30, hero: 0, skills: [{ name: 'Acrobatics', mod: 7, prof: 'E', rank: 2 }] };
+
+  it('only takes supported sheet fields and applies the draft alongside unrelated changes', () => {
+    const changes = advancementChanges(fields, before, after);
+    expect(changes.map((c) => c.key).sort()).toEqual(['hp', 'level', 'skills']);
+    expect(readAdvancement(changes, fields, before)).toEqual(changes);
+    const ongoing = { ...before, equipment: ['Lantern'], hero: 2 };
+    const applied = applyAdvancement(fields, ongoing, changes)!;
+    expect(applied).toMatchObject({ ...after, equipment: ['Lantern'], hero: 2, skills: [{ name: 'Acrobatics', mod: 7, prof: 'E' }] });
+    expect(applyAdvancement(fields, applied, changes)).toEqual(applied);
+  });
+
+  it('rejects stale changes and lets the player review a rebase', () => {
+    const changes = advancementChanges(fields, before, after);
+    const edited = { ...before, hp: 28 };
+    expect(readAdvancement(changes, fields, edited)).toBeNull();
+    expect(applyAdvancement(fields, edited, changes)).toBeNull();
+    const rebased = rebaseAdvancement(fields, edited, changes)!;
+    expect(advancementChanges(fields, edited, rebased).find((c) => c.key === 'hp')).toEqual({ key: 'hp', before: 28, after: 30 });
+  });
+
+  it('rejects unsafe and out-of-scope fields, invalid values and duplicate changes', () => {
+    expect(readAdvancement([{ key: 'inventory', before: null, after: 5 }], fields, before)).toBeNull();
+    expect(readAdvancement([{ key: 'level', before: 3, after: 3.5 }], fields, before)).toBeNull();
+    expect(readAdvancement([{ key: 'hp', before: 24, after: null }], fields, before)).toBeNull();
+    const valid = { key: 'level', before: 3, after: 4 };
+    expect(readAdvancement([valid, valid], fields, before)).toBeNull();
+  });
+});
+
+describe('Pathfinder 2e: consumables', () => {
+  const field = fieldMap(pack).get('consumables')!;
+  const stock = field.columns!.find((c) => c.key === 'stock')!;
+  const potion = { _id: '10000000-0000-4000-8000-000000000001', name: 'Healing Potion', stock: 2 };
+  const scroll = { _id: '10000000-0000-4000-8000-000000000002', name: 'Scroll', stock: 1 };
+  const key = counterKey(field, stock, potion)!;
+  const other = counterKey(field, stock, scroll)!;
+
+  it('keeps independent counters as rows move or are renamed, including on an older card', () => {
+    const stats = { equipment: ['Healing Potion ×2'] };
+    expect(packResources(pack, stats, 'character').counters).toBeUndefined();
+    const withConsumables = { ...stats, consumables: [scroll, { ...potion, name: 'Minor Healing Potion' }] };
+    expect(packResources(pack, withConsumables, 'character').counters).toEqual({ [key]: { limit: 2 }, [other]: { limit: 1 } });
+    expect(packResources(pack, withConsumables, 'monster').counters).toBeUndefined();
+  });
+
+  it('checks phone actions and applies them to the shared state one at a time', () => {
+    const sheet = packResources(pack, { hero: 1, consumables: [potion, scroll] }, 'character');
+    const action = { type: 'count', key, by: 1 } as const;
+    expect(checkAction(action, sheet)).toEqual(action);
+    expect(checkAction({ ...action, key: 'hero' }, sheet)).toBeNull();
+    expect(checkAction({ ...action, by: 2 }, sheet)).toBeNull();
+    expect(checkAction({ type: 'use', key, used: 1 }, sheet)).toBeNull();
+    expect(checkAction(action, { ...sheet, counters: { [key]: { limit: 2, gmOnly: true } } })).toBeNull();
+    const start: PlayersState = { used: {} };
+    const spend = (state: PlayersState, by: 1 | -1 = 1) => run(players, state, 'count', { card: 'hero', key, by, limit: 2 });
+    const empty = spend(spend(start));
+    expect(empty.used['hero']).toEqual({ [key]: 2 });
+    expect(spend(empty)).toBe(empty);
+    expect(spend(empty, -1).used['hero']).toEqual({ [key]: 1 });
+    expect(run(players, empty, 'reset', { card: 'hero', keys: sheet.resets['session'] })).toEqual(empty);
+  });
+
+  it('carries forward the actual remainder and allows a restock above the original capacity', () => {
+    const card = { system: 'pf2e', stats: { consumables: [potion, scroll] } };
+    const usage = { [key]: 1, [other]: 1 };
+    const before = sheetInventory(card, usage);
+    expect(before.map((item) => item.quantity)).toEqual([1, 0]);
+    const buy = inventoryAction({ type: 'inventoryAdd', name: ' healing  potion ', quantity: 3 })!;
+    const after = changeItems(before, buy, () => 'new')!;
+    expect(after[0]).toMatchObject({ id: potion._id, quantity: 4 });
+    expect(sheetInventory({ ...card, inventory: after }, usage)).toEqual(after);
+    expect(changeItems(after, { type: 'inventoryStep', id: scroll._id, by: -1 }, () => 'new')).toBeNull();
+    expect(changeItems(after, { type: 'inventoryStep', id: scroll._id, by: 1 }, () => 'new')?.[1]?.quantity).toBe(1);
+  });
+});
 
 describe('Pathfinder 2e: rules', () => {
   it('degrees of success: by 10, and a natural 20 / 1 shift one degree', () => {

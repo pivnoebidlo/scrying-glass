@@ -1,4 +1,4 @@
-<!-- Лист персонажа D&D 5e для мастера: шапка с главным и вкладки, как в Long Story Short. Только просмотр. -->
+<!-- Лист персонажа D&D 5e для мастера: шапка с главным и вкладки, как в Long Story Short. -->
 <script lang="ts">
   import { hotkeyLabel } from '../../shared/hotkeys';
   import { t } from '../../renderer/lib/i18n.svelte';
@@ -7,18 +7,77 @@
   import { markdown } from '../../renderer/lib/markdown';
   import { spellLinks } from '../../renderer/lib/namelinks';
   import { modeOf, rolls, rollHint } from '../../renderer/lib/rolls.svelte';
-  import { sheetHost } from '../../renderer/lib/sheetusage.svelte';
+  import { conditionEntry } from './conditions';
+  import Inspiration from './Inspiration.svelte';
+  import Rest from './Rest.svelte';
+  import LocalHealth from './LocalHealth.svelte';
+  import { sheetHost, sheetRef } from '../../renderer/lib/sheetusage.svelte';
+  import CoinWallet from './CoinWallet.svelte';
+  import { sheetInventory } from '..';
+  import Inventory from '../../renderer/lib/Inventory.svelte';
   import { parseBonus, parseDice } from '../../shared/dice';
   import { usedAfter } from '../../shared/players';
   import { ABILITIES, dict, mod, signed, sizeText, SKILL_ABILITY } from './stats';
   import {
-    characterInitiative, characterPb, LONG_REST, saveBonus, skillBonus, slotKey, totalLevel, type CharacterText, type Dnd5eCharacter,
+    characterInitiative, characterPb, saveBonus, skillBonus, slotKey, totalLevel, type CharacterText, type Dnd5eCharacter,
     CHARACTER_TEXTS,
   } from './character';
 
-  let { card }: { card: Card<Dnd5eCharacter> } = $props();
+  import { indexSheet, type SheetLink } from '../../renderer/lib/sheetnav.svelte';
+  import { phoneSpellLevels } from './phoneSpells';
+  import { linkedName, onNameIndex } from '../../shared/nameindex';
+  import { peekEntry } from '../../renderer/lib/entry/peek.svelte';
+  import { BookOpen, Minus, Plus } from '@lucide/svelte';
+  import Features from './Features.svelte';
+  import { featureGroups, type ResourceControls } from './features';
+  import PhoneActions from './PhoneActions.svelte';
+  import type { PhoneSheet } from '../../shared/players';
+  let { card, live, adventure, inspirationMember, localStats, resourceControls, gmActions, gmHp, waiting }: { adventure?: string; inspirationMember?: import('../../shared/lssRoom').RoomMember; waiting?: boolean; gmActions?: import('svelte').Snippet; gmHp?: boolean; resourceControls?: ResourceControls; card: Card<Dnd5eCharacter>; localStats?: Dnd5eCharacter; live?: Pick<PhoneSheet, 'current' | 'temp' | 'controls'> & { details?: PhoneSheet['details'] } } = $props();
 
   const c = $derived(card.stats);
+  const hostOf = sheetHost();
+  const refOf = sheetRef();
+  const ref = $derived(refOf?.());
+  const base = $derived(localStats ?? c);
+  const gm = $derived(!!ref && ref.scope !== 'srd' && !hostOf()?.view && !hostOf()?.player);
+  const local = $derived(gm && !live && !waiting);
+  const health = $derived(!live && !waiting && !hostOf()?.view && (local || hostOf()?.player)
+    ? hostOf()?.health?.(ref ?? null, base.hpMax) : undefined);
+  type Field = typeof ABILITIES[number] | 'hpMax' | 'speed' | 'ac';
+  let edit = $state<{ field: Field; value?: number; original: number; label: string }>();
+  let spellEdit = $state<{ level: string; text: string; original: string }>();
+  async function saveSpells() {
+    if (!local || !ref || !spellEdit || saving || !base.spellcasting) return;
+    const { level, text, original } = spellEdit;
+    const sc = base.spellcasting;
+    if ((sc.spells[level] ?? '') !== original) { failed = true; return; }
+    saving = true;
+    try {
+      const spells = { ...sc.spells, [level]: text.trim() };
+      failed = !(await window.api.updateSheetStats({ ...ref }, base, { ...base, spellcasting: { ...sc, spells } }));
+      if (!failed) spellEdit = undefined;
+    } catch { failed = true; }
+    finally { saving = false; }
+  }
+  let saving = $state(false);
+  let failed = $state(false);
+  function open(field: Field, value: number, label: string) {
+    failed = false;
+    edit = { field, value, original: value, label };
+  }
+  async function saveNumber() {
+    if (!local || !ref || !edit || saving || edit.value == null || !Number.isSafeInteger(edit.value)) return;
+    const { field, value, original } = edit;
+    const stat = field === 'ac' || field === 'speed' || field === 'hpMax';
+    if ((stat ? base[field] : base.abilities[field]) !== original) { failed = true; return; }
+    saving = true;
+    try {
+      const next = stat ? { ...base, [field]: value } : { ...base, abilities: { ...base.abilities, [field]: value } };
+      failed = !(await window.api.updateSheetStats({ ...ref }, base, next));
+      if (!failed) edit = undefined;
+    } catch { failed = true; }
+    finally { saving = false; }
+  }
   const lb = $derived(dict(card.lang));
   const pb = $derived(characterPb(c));
 
@@ -27,6 +86,12 @@
   type Tab = 'stats' | 'combat' | 'spells' | 'features' | 'equipment' | 'person' | 'notes';
   let tab = $state<Tab>('stats');
 
+  let focus = $state<{ key: string }>();
+  const groups = $derived(featureGroups(c, {
+    class: t('dnd.feature.class'), species: t('dnd.feature.species'), other: t('dnd.feature.other'),
+    features: t('dnd.text.features'), traits: t('dnd.text.traits'), proficiencies: t('dnd.text.proficiencies'),
+  }));
+  const resources = $derived(live?.details?.resources ?? []);
   const has = (k: CharacterText) => !!c.text[k]?.trim();
   const tabs = $derived(
     (
@@ -34,8 +99,8 @@
         ['stats', t('dnd.sh.stats'), true],
         ['combat', t('dnd.attacks'), c.attacks.length > 0 || has('attacks')],
         ['spells', t('dnd.spells'), !!c.spellcasting],
-        ['features', t('dnd.sh.features'), has('features') || has('traits') || has('proficiencies')],
-        ['equipment', t('dnd.sh.equipment'), has('equipment') || !!c.coins],
+        ['features', t(resources.length ? 'dnd.sh.featuresResources' : 'dnd.sh.features'), gm || groups.length > 0 || resources.length > 0],
+        ['equipment', t('dnd.sh.equipment'), true],
         ['person', t('dnd.sh.person'), ['personality', 'ideals', 'bonds', 'flaws', 'appearance', 'background', 'allies'].some((k) => has(k as CharacterText)) || !!c.details],
         ['notes', t('dnd.sh.notes'), has('quests') || !!c.notes?.length],
       ] as [Tab, string, boolean][]
@@ -45,10 +110,12 @@
   const classes = $derived(c.classes.map((x) => `${x.name}${x.subclass ? ` (${x.subclass})` : ''} ${x.level}`).join(' / '));
   const skills = $derived(
     Object.entries(SKILL_ABILITY)
-      .map(([k, a]) => ({ key: k, name: lb.skills[k] ?? k, ability: a, level: c.skills[k] ?? 0, bonus: skillBonus(c, k, a) }))
+      .map(([k, a]) => ({ key: k, name: lb.skills[k] ?? k, ability: a, level: c.skills[k] ?? 0, bonus: live?.details?.skills[k]?.modifier ?? skillBonus(c, k, a) }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
   );
-  const passive = (skill: string) => 10 + skillBonus(c, skill, SKILL_ABILITY[skill]!);
+  const passive = (skill: string) => live?.details?.passives[skill] ?? (10 + skillBonus(c, skill, SKILL_ABILITY[skill]!));
+  const modifier = (a: typeof ABILITIES[number]) => live?.details?.modifiers?.[a] ?? mod(c.abilities[a]);
+  const save = (a: typeof ABILITIES[number]) => live?.details?.saves[a] ?? saveBonus(c, a);
 
   const spellDc = $derived(c.spellcasting ? (c.spellcasting.dc ?? 8 + pb + mod(c.abilities[c.spellcasting.ability])) : 0);
   const spellAttack = $derived(c.spellcasting ? (c.spellcasting.attack ?? pb + mod(c.abilities[c.spellcasting.ability])) : 0);
@@ -59,20 +126,83 @@
   );
 
   // Spent slots: more than there are now (a lower level) count as all spent until a rest.
-  const hostOf = sheetHost();
-  const host = $derived(hostOf());
+  const host = $derived(live ? undefined : hostOf());
+  const phoneSubmit = $derived(hostOf()?.player ? hostOf()?.lss : undefined);
+  const phone = $derived(hostOf()?.player);
+  let indexVersion = $state(0);
+  $effect(() => { if (phone) return onNameIndex(() => indexVersion++); });
+  const phoneLevels = $derived.by(() => {
+    if (!phone || !c.spellcasting) return [];
+    void indexVersion;
+    return phoneSpellLevels(c.spellcasting, !!live, live?.details).map(row => ({
+      ...row, entries: row.names.map(name => ({ name, entry: linkedName(name) })),
+    }));
+  });
+  const levelTitle = (lvl: string) => lvl === '0' ? t('dnd.cantrips') : t('dnd.levelN', { n: lvl });
+  const featureControls = $derived.by((): ResourceControls | undefined => {
+    const controls = live?.controls;
+    const submit = phoneSubmit;
+    if (!phone) return resourceControls;
+    if (!controls || !submit || hostOf()?.view) return;
+    return {
+      busy: controls.busy, actions: controls.actions,
+      ids: resources.map((_, i) => controls.counters.includes(i) ? String(i) : undefined),
+      send: command => submit(controls.nonce, command),
+    };
+  });
+  const inlineHp = $derived(hostOf()?.hpInHeader || !!gmHp || !!health || !!(phoneSubmit && live?.details && (live.controls?.damage || live.controls?.heal)));
   const spent = $derived(host?.used(card) ?? {});
   const usedOf = (lvl: string) => Math.min(spent[slotKey(lvl)] ?? 0, c.spellcasting?.slots[lvl] ?? 0);
-  const anySpent = $derived(Object.values(spent).some((n) => n > 0));
   const useSlot = (lvl: string, box: number) => host?.set(card, slotKey(lvl), usedAfter(usedOf(lvl), box));
-  function longRest() {
-    if (confirm(t('dnd.sh.longRestQ', { name: card.name }))) host?.reset(card, LONG_REST);
-  }
-
   const DETAILS: Record<string, string> = labels(['age', 'height', 'weight', 'eyes', 'skin', 'hair'], 'dnd.detail');
-  const COINS: Record<string, string> = labels(['pp', 'gp', 'ep', 'sp', 'cp'], 'dnd.coinShort');
   const TEXT_TITLES = labels<CharacterText>(CHARACTER_TEXTS, 'dnd.text');
   const PERSON: CharacterText[] = ['personality', 'ideals', 'bonds', 'flaws', 'appearance', 'background', 'allies'];
+
+  indexSheet(() => {
+    const links: SheetLink[] = [{ label: t('dnd.ce.abilitiesSaves'), target: 'abilities' }];
+    for (const a of ABILITIES) {
+      const ability = t(`dnd.ability.${a}`);
+      links.push({ label: ability, keywords: lb.abilities[a], value: signed(modifier(a)), target: 'abilities', detail: true },
+        { label: t('dnd.saveOf', { ability }), keywords: lb.abilities[a], value: signed(save(a)), target: 'abilities', detail: true });
+    }
+    for (const [id, title] of tabs) {
+      const activate = () => { tab = id; };
+      links.push({ label: id === 'stats' ? t('dnd.skills') : title, target: 'tabs', activate });
+      if (id === 'stats') for (const s of skills)
+        links.push({ label: s.name, value: signed(s.bonus), target: s.key, activate, detail: true });
+      if (id === 'combat') c.attacks.forEach((attack, i) => {
+        links.push({ label: attack.name, value: [attack.bonus, attack.damage].filter(Boolean).join(' · '),
+          target: 'attack-' + i, activate, detail: true });
+      });
+      if (id === 'features') {
+        const jump = (key: string) => () => { tab = 'features'; focus = { key }; };
+        for (const group of groups) for (const row of group.rows) links.push({
+          label: row.name, value: group.title, keywords: row.description, target: row.key,
+          activate: jump(row.key), detail: true,
+        });
+        resources.forEach((r, i) => links.push({
+          label: r.name, value: String(r.current) + (r.max == null ? '' : '/' + r.max), target: 'resource-' + i,
+          activate: jump('resource-' + i), detail: true,
+        }));
+      }
+      if (id === 'equipment') {
+        links.push({ label: t('dnd.ce.coins'), target: 'coins', activate, detail: true });
+        links.push({ label: t('pack.bag'), target: 'bag', activate, detail: true });
+        for (const item of sheetInventory(card)) links.push({
+          label: item.name, value: '×' + item.quantity, target: 'item-' + item.id, activate, detail: true,
+          itemId: hostOf()?.itemEntries?.includes(item.id) ? item.id : undefined,
+        });
+      }
+      if (id === 'spells') for (const row of phoneLevels) {
+        const level = levelTitle(row.level);
+        const jump = { target: 'level-' + row.level, activate, detail: true };
+        links.push({ ...jump, label: level });
+        for (const { name, entry } of row.entries)
+          links.push({ ...jump, label: name, value: level, entry });
+      }
+    }
+    return links;
+  });
 </script>
 
 <article class="sheet">
@@ -82,27 +212,63 @@
     {#if c.xp !== undefined}<span class="faint">{t('dnd.sh.xp', { n: c.xp })}</span>{/if}
   </p>
 
-  <div class="vitals">
-    <div class="vital"><span class="v">{c.ac}</span><span class="l">{t('dnd.ac')}</span></div>
-    <div class="vital"><span class="v">{c.hpMax}</span><span class="l">{t('dnd.sh.hp')}{c.hitDie ? ` · ${totalLevel(c)}×${c.hitDie.replace(/^\d+/, '')}` : ''}</span></div>
+  <div class="vitals" class:compact={inlineHp && !c.inspiration}>
+    <div class="vital">{@render number('ac', c.ac, t('dnd.ac'))}<span class="l">{t('dnd.ac')}</span></div>
+    {#if !inlineHp}
+      <div class="vital">{#if local}{@render number('hpMax', c.hpMax, t('dnd.ce.maxHp'))}{:else}<span class="v">{live?.current != null ? live.current + '/' : ''}{c.hpMax}{live?.temp ? ' +' + live.temp : ''}</span>{/if}<span class="l">{t(local ? 'dnd.ce.maxHp' : 'dnd.sh.hp')}{live ? ' · LSS' : ''}{c.hitDie ? ` · ${totalLevel(c)}×${c.hitDie.replace(/^\d+/, '')}` : ''}</span></div>
+    {/if}
     <div class="vital"><button class="v roll" title={t('dnd.rollInit', { hint: rollHint() })} onclick={(e) => check(e, t('dnd.initiative'), characterInitiative(c))}>{signed(characterInitiative(c))}</button><span class="l">{t('dnd.sh.initiative')}</span></div>
-    <div class="vital"><span class="v">{c.speed}</span><span class="l">{t('dnd.sh.speed')}</span></div>
+    <div class="vital">{@render number('speed', c.speed, t('dnd.sh.speed'))}<span class="l">{t('dnd.sh.speed')}</span></div>
     <div class="vital"><span class="v">{signed(pb)}</span><span class="l">{t('dnd.sh.pb')}</span></div>
-    {#if c.inspiration}<div class="vital insp"><span class="v">★</span><span class="l">{t('dnd.sh.inspiration')}</span></div>{/if}
+    {#if gm && !waiting && (local || inspirationMember)}
+      <Inspiration sheet {ref} {adventure} stats={base} member={inspirationMember} name={card.name} />
+    {:else if c.inspiration}<div class="vital insp"><span class="v">★</span><span class="l">{t('dnd.sh.inspiration')}</span></div>{/if}
   </div>
 
-  <div class="abilities">
+  {#if health}
+    {#key card.id}
+      <LocalHealth name={card.name} {health} editMax={local ? () => open('hpMax', base.hpMax, t('dnd.ce.maxHp')) : undefined} />
+      <div class="rest"><Rest hero={{ card, ref, health, usage: spent }} /></div>
+    {/key}
+  {/if}
+  {@render gmActions?.()}
+  {#if live?.details && !gmActions}
+    {@const submit = phoneSubmit}
+    {#if submit && live.controls && (live.controls.damage || live.controls.heal || live.controls.actions.some(a => !a.startsWith('resource.')))}
+      <PhoneActions name={card.name} current={live.current} temp={live.temp} max={c.hpMax}
+        controls={live.controls} details={live.details} {submit} />
+    {:else}
+      {#if submit && live.controls && !live.controls.actions.length}<p>{t('pl.page.lssClosed')}</p>{/if}
+      <div class="room-values">
+        {#each live.details.conditions ?? [] as condition}
+          <button class="btn" onclick={() => peekEntry(conditionEntry(t(`dnd.cond.${condition.id}`)))}>{t(`dnd.cond.${condition.id}`)}</button>
+        {/each}
+        {#if live.details.exhaustion}<button class="btn" onclick={() => peekEntry(conditionEntry(t('dnd.cond.exhaustion')))}>{t('dnd.cond.exhaustion')} · {live.details.exhaustion}/6</button>{/if}
+      </div>
+    {/if}
+  {/if}
+
+  <div class="abilities" data-jump="abilities">
     {#each ABILITIES as a (a)}
       <div class="ability">
         <span class="abbr">{lb.abilities[a]}</span>
-        <button class="mod roll" title="{t('dnd.check', { ability: lb.abilities[a] })}. {rollHint()}" onclick={(e) => check(e, t('dnd.check', { ability: lb.abilities[a] }), mod(c.abilities[a]))}>{signed(mod(c.abilities[a]))}</button>
-        <span class="score faint">{c.abilities[a]}</span>
-        <button class="save roll" class:prof={c.saves.includes(a)} title="{t('dnd.saveOf', { ability: lb.abilities[a] })}. {rollHint()}" onclick={(e) => check(e, t('dnd.saveOf', { ability: lb.abilities[a] }), saveBonus(c, a))}>{t('dnd.sh.save', { n: signed(saveBonus(c, a)) })}</button>
+        <button class="mod roll" title="{t('dnd.check', { ability: lb.abilities[a] })}. {rollHint()}" onclick={(e) => check(e, t('dnd.check', { ability: lb.abilities[a] }), modifier(a))}>{signed(modifier(a))}</button>
+        {@render number(a, c.abilities[a], lb.abilities[a], true)}
+        <button class="save roll" class:prof={c.saves.includes(a)} title="{t('dnd.saveOf', { ability: lb.abilities[a] })}. {rollHint()}" onclick={(e) => check(e, t('dnd.saveOf', { ability: lb.abilities[a] }), save(a))}>{t('dnd.sh.save', { n: signed(save(a)) })}</button>
       </div>
     {/each}
   </div>
 
-  <nav class="tabs">
+  {#if edit && local}
+    <form class="quick" onsubmit={event => { event.preventDefault(); void saveNumber(); }}>
+      <label>{edit.label} <input type="number" required min={edit.field === 'ac' || edit.field === 'speed' ? 0 : 1}
+        step="1" bind:value={edit.value} /></label>
+      <button class="btn primary" disabled={saving}>{t('best.save')}</button>
+      <button type="button" class="btn" disabled={saving} onclick={() => edit = undefined}>{t('dnd.room.cancel')}</button>
+      {#if failed}<small role="alert">{t('dnd.sh.failed')}</small>{/if}
+    </form>
+  {/if}
+  <nav class="tabs" data-jump="tabs">
     {#each tabs as [id, title] (id)}
       <button class:active={tab === id} onclick={() => (tab = id)}>{title}</button>
     {/each}
@@ -112,7 +278,7 @@
     <div class="cols">
       <ul class="skills">
         {#each skills as s (s.key)}
-          <li class:prof={s.level > 0}>
+          <li data-jump={s.key} class:prof={s.level > 0}>
             <span class="dot" class:expert={s.level === 2} title={s.level === 2 ? t('dnd.expertise') : s.level ? t('dnd.proficiency') : ''}></span>
             <span class="sname">{s.name}</span>
             <span class="faint ab">{lb.abilities[s.ability]}</span>
@@ -140,7 +306,7 @@
           {#each c.attacks as a, i (i)}
             {@const bonus = parseBonus(a.bonus)}
             {@const dmg = parseDice(a.damage)}
-            <tr>
+            <tr data-jump={'attack-' + i}>
               <td>{a.name}{#if a.notes}<div class="faint small">{a.notes}</div>{/if}</td>
               <td>
                 {#if bonus !== null}
@@ -160,31 +326,89 @@
     {#if has('attacks')}<div class="text">{@html markdown(c.text.attacks!)}</div>{/if}
   {:else if tab === 'spells' && c.spellcasting}
     <div class="vitals small-vitals">
-      <div class="vital"><span class="v">{lb.abilities[c.spellcasting.ability]}</span><span class="l">{t('dnd.sh.ability')}</span></div>
+      {#if !live}<div class="vital"><span class="v">{lb.abilities[c.spellcasting.ability]}</span><span class="l">{t('dnd.sh.ability')}</span></div>{/if}
       <div class="vital"><span class="v">{spellDc}</span><span class="l">{t('dnd.sh.dc')}</span></div>
       <div class="vital"><button class="v roll" title={t('dnd.spellAttackHint', { hint: rollHint() })} onclick={(e) => check(e, t('dnd.spellAttack'), spellAttack)}>{signed(spellAttack)}</button><span class="l">{t('dnd.sh.atk')}</span></div>
     </div>
-    {#if host && !host.view && anySpent}<button class="btn rest" onclick={longRest}>{t('dnd.sh.longRest')}</button>{/if}
-    {#each spellLevels as lvl (lvl)}
-      <section class="spell-level">
-        <h4>
-          {lvl === '0' ? t('dnd.cantrips') : t('dnd.levelN', { n: lvl })}
-          {#if c.spellcasting.slots[lvl]}<span class="slots">{#each Array(c.spellcasting.slots[lvl]) as _, i (i)}<button class="slot" class:used={i < usedOf(lvl)} disabled={!host || host.view} aria-label={t('dnd.sh.slotBox', { level: lvl, n: i + 1 })} onclick={() => useSlot(lvl, i)}></button>{/each} {t('dnd.sh.slotsLeft', { left: c.spellcasting.slots[lvl] - usedOf(lvl), n: c.spellcasting.slots[lvl] })}</span>{/if}
-        </h4>
-        {#if c.spellcasting.spells[lvl]}<div class="text spells" use:spellLinks={'text'}>{@html markdown(c.spellcasting.spells[lvl])}</div>{/if}
-      </section>
-    {/each}
-  {:else if tab === 'features'}
-    {#if has('features')}<h4>{TEXT_TITLES.features}</h4><div class="text">{@html markdown(c.text.features!)}</div>{/if}
-    {#if has('traits')}<h4>{TEXT_TITLES.traits}</h4><div class="text">{@html markdown(c.text.traits!)}</div>{/if}
-    {#if has('proficiencies')}<h4>{TEXT_TITLES.proficiencies}</h4><div class="text">{@html markdown(c.text.proficiencies!)}</div>{/if}
-  {:else if tab === 'equipment'}
-    {#if c.coins}
-      <div class="coins">
-        {#each Object.entries(COINS) as [k, l] (k)}{#if c.coins[k as keyof typeof c.coins]}<span><b>{c.coins[k as keyof typeof c.coins]}</b> {l}</span>{/if}{/each}
-      </div>
+    {#if live?.details?.spells}<p class="faint">{t('dnd.room.prepared')}</p>{/if}
+    {#if phone}
+      {#if live?.details?.slots?.length}<p class="faint">{t('dnd.sh.linkedSlots')}</p>{/if}
+      {#each phoneLevels as row (row.level)}
+        {@const lvl = row.level}
+        {@const used = usedOf(lvl)}
+        <section class="phone-level" data-jump={'level-' + lvl}>
+          <h4>{levelTitle(lvl)}</h4>
+          {#each row.slots as slot}
+            <div class="marks">
+              <span>{slot.pact ? t('dnd.room.pact') + ' · ' : ''}{t('dnd.sh.marked')}</span>
+              <strong>{slot.filled ?? '—'} / {slot.amount}</strong>
+            </div>
+          {/each}
+          {#if row.amount > 0}
+            <div class="marks">
+              {#if host?.count && !host.view}
+                <button class="btn" aria-label={t('dnd.sh.spend', { n: lvl })} disabled={used >= row.amount}
+                  onclick={() => host?.count?.(card, slotKey(lvl), row.amount, 1)}><Minus size={20}/></button>
+              {/if}
+              <strong aria-live="polite">{t('dnd.sh.slotsLeft', { left: row.amount - used, n: row.amount })}</strong>
+              {#if host?.count && !host.view}
+                <button class="btn" aria-label={t('dnd.sh.restore', { n: lvl })} disabled={!used}
+                  onclick={() => host?.count?.(card, slotKey(lvl), row.amount, -1)}><Plus size={20}/></button>
+              {/if}
+            </div>
+          {/if}
+          {#if row.markdown}
+            <div class="text spells" use:spellLinks={'text'}>{@html markdown(row.markdown)}</div>
+          {:else}
+            {#each row.entries as { name, entry }}
+              {#if entry}
+                <button class="spell-entry" onclick={() => peekEntry(entry)}>{name}<BookOpen size={17}/></button>
+              {:else}
+                <div class="spell-entry" use:spellLinks={'text'}>{name}</div>
+              {/if}
+            {/each}
+          {/if}
+        </section>
+      {/each}
+    {:else}
+      {#if live?.details?.slots?.length}
+        <p class="faint">{t('dnd.room.marked')}</p>
+        {#each live.details.slots as slot}
+          <div>{slot.pact ? t('dnd.room.pact') + ' · ' : ''}{t('dnd.levelN', { n: slot.level })} · {slot.filled ?? '—'}/{slot.amount}</div>
+        {/each}
+      {/if}
+      {#each spellLevels.filter(lvl => !live || c.spellcasting?.spells[lvl]) as lvl (lvl)}
+        <section class="spell-level" data-jump={'level-' + lvl}>
+          <h4>
+            {lvl === '0' ? t('dnd.cantrips') : t('dnd.levelN', { n: lvl })}
+            {#if !live && c.spellcasting.slots[lvl]}<span class="slots">{#each Array(c.spellcasting.slots[lvl]) as _, i (i)}<button class="slot" class:used={i < usedOf(lvl)} disabled={!host || host.view} aria-label={t('dnd.sh.slotBox', { level: lvl, n: i + 1 })} onclick={() => useSlot(lvl, i)}></button>{/each} {t('dnd.sh.slotsLeft', { left: c.spellcasting.slots[lvl] - usedOf(lvl), n: c.spellcasting.slots[lvl] })}</span>{/if}
+          </h4>
+          {#if local && spellEdit?.level === lvl}
+            <form class="quick" onsubmit={event => { event.preventDefault(); void saveSpells(); }}>
+              <textarea rows="4" aria-label={t('dnd.spells') + ' · ' + levelTitle(lvl)} bind:value={spellEdit.text}></textarea>
+              <button class="btn primary" disabled={saving}>{t('best.save')}</button>
+              <button type="button" class="btn" disabled={saving} onclick={() => spellEdit = undefined}>{t('dnd.room.cancel')}</button>
+              {#if failed}<small role="alert">{t('dnd.sh.failed')}</small>{/if}
+            </form>
+          {:else if local}
+            <button class="btn" disabled={!!spellEdit} onclick={() => {
+              const text = c.spellcasting?.spells[lvl] ?? '';
+              failed = false;
+              spellEdit = { level: lvl, text, original: text };
+            }}>{t('best.edit')} · {levelTitle(lvl)}</button>
+          {/if}
+          {#if c.spellcasting.spells[lvl]}<div class="text spells" use:spellLinks={'text'}>{@html markdown(c.spellcasting.spells[lvl])}</div>{/if}
+        </section>
+      {/each}
     {/if}
-    {#if has('equipment')}<div class="text">{@html markdown(c.text.equipment!)}</div>{/if}
+  {:else if tab === 'features'}
+    {#key card.id}
+      <Features {card} stats={base} editable={gm} {groups} {resources} controls={featureControls} {focus} />
+    {/key}
+  {:else if tab === 'equipment'}
+    <CoinWallet stats={base} linked={!!live} lssCoins={live?.details?.coins} />
+    <div data-jump="bag"><Inventory {card} /></div>
+    {#if has('equipment')}<h4>{t('dnd.bag.notes')}</h4><div class="text">{@html markdown(c.text.equipment!)}</div>{/if}
   {:else if tab === 'person'}
     {#if c.details}
       <dl class="details">
@@ -200,7 +424,21 @@
   {/if}
 </article>
 
+{#snippet number(field: Field, value: number, label: string, score = false)}
+  {#if local}
+    <button class="value" class:v={!score} class:score aria-label={t('best.edit') + ' · ' + label + ' · ' + value}
+      aria-expanded={edit?.field === field} onclick={() => open(field, value, label)}>{value}</button>
+  {:else}
+    <span class:v={!score} class:score class:faint={score}>{value}</span>
+  {/if}
+{/snippet}
+
 <style>
+  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .quick textarea { width: 100%; }
+  .quick input { width: 80px; }
+  .value { background: transparent; color: var(--accent); border: none; border-bottom: 1px dotted currentColor; cursor: pointer; }
+  .value:hover, .value[aria-expanded=true] { background: var(--accent-soft); }
   /* Число, по которому можно бросить: выглядит как текст, подсвечивается при наведении. */
   .roll {
     padding: 0 2px;
@@ -220,6 +458,8 @@
     line-height: 1.5;
     user-select: text;
   }
+  .room-values:not(:empty) { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .room-values button { padding: 3px 8px; border-radius: var(--radius-s); background: var(--accent-soft); overflow-wrap: anywhere; }
   .meta {
     margin: 0 0 12px;
     color: var(--text-muted);
@@ -409,9 +649,7 @@
     font-size: 11px;
     font-weight: 400;
   }
-  .rest {
-    margin-bottom: 8px;
-  }
+  .rest { margin: 0 0 14px; }
   .slot {
     width: 9px;
     height: 9px;
@@ -441,11 +679,6 @@
   .small {
     font-size: 11px;
   }
-  .coins {
-    display: flex;
-    gap: 16px;
-    margin-bottom: 10px;
-  }
   /* Last: it has to outweigh .slot. */
   @media (pointer: coarse) {
     .slots {
@@ -460,4 +693,15 @@
       border-radius: 4px;
     }
   }
+  .phone-level { margin-top: 16px; }
+  .phone-level h4 { margin: 0 0 6px; }
+  .marks, .spell-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .marks { background: var(--accent-soft); padding: 6px 10px; border-radius: 8px; }
+  .marks + .marks { margin-top: 4px; }
+  .marks button { min-width: 44px; min-height: 44px; justify-content: center; }
+  .spell-entry { width: 100%; padding: 8px; min-height: 44px; text-align: left; border-bottom: 1px solid var(--border); }
+  div.spell-entry { display: block; min-height: 0; }
+  button.spell-entry { background: transparent; color: var(--text-normal); border: 0; border-bottom: 1px solid var(--border); }
+  button.spell-entry:active { background: var(--accent-soft); }
+  .spell-entry :global(svg) { color: var(--accent-hover); flex-shrink: 0; }
 </style>

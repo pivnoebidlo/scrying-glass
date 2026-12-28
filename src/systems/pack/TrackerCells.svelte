@@ -2,6 +2,7 @@
      pack shows (a click fills up to that box, on the last filled — one less), its numbers (current / max) and "taken
      out" (head — the column headers). -->
 <script lang="ts">
+  import HpAdjust from "../HpAdjust.svelte";
   import { Ban } from '@lucide/svelte';
   import { t } from '../../renderer/lib/i18n.svelte';
   import { dispatch, store } from '../../renderer/lib/store.svelte';
@@ -34,12 +35,7 @@
   // A hero's cell worked out from what is marked (the Nineties: debuffs): only shown, it follows the table.
   const derivedHere = (c: Combatant, key: string) => !!table?.derived?.some((d) => d.key === key) && atHeroTable(c);
   const toTable = (c: Combatant, key: string, used: number) => dispatch('players', 'setUsed', { card: c.card!.id, key, used });
-  function applyHp(c: Combatant, input: HTMLInputElement) {
-    const v = input.value.trim();
-    const n = Number(v);
-    if (!v || isNaN(n)) return;
-    const amount = v.startsWith('+') ? Math.abs(n) : -Math.abs(n);
-    input.value = '';
+  function applyHp(c: Combatant, amount: number) {
     const key = pack?.tracker.hp;
     if (!key || !onTable(c, key)) return void dispatch('initiative', 'changeHp', { id: c.id, amount });
     const now = c.hp ?? c.maxHp ?? 0;
@@ -77,7 +73,7 @@
 {#if head}
   {#if hp}
     <th class="c-hp">{loc(fields.get(pack!.tracker.hp!)?.title, getLang())}</th>
-    <th class="c-dmg" title={t('sys.tr.dmgHint')}>±</th>
+    <th class="c-dmg" title={t('sys.tr.dmgHint')}>{t('sys.tr.damage')} / {t('sys.tr.heal')}</th>
   {/if}
   {#if defence}<th class="c-cell">{defence}</th>{/if}
   {#each cells as cell (cell.key)}<th class="c-cell">{cell.title}</th>{/each}
@@ -99,7 +95,7 @@
       {/if}
     </td>
     <td class="c-dmg">
-      <input type="text" placeholder="±" disabled={c.maxHp === null} onkeydown={(e) => e.key === 'Enter' && applyHp(it, e.currentTarget)} onblur={(e) => applyHp(it, e.currentTarget)} />
+      <HpAdjust name={c.name} disabled={c.maxHp === null} apply={amount => applyHp(it, amount)} />
     </td>
   {/if}
   {#if defence}
@@ -152,9 +148,7 @@
   .low {
     color: var(--danger);
   }
-  .c-dmg input {
-    width: 48px;
-  }
+  .c-dmg { width: 120px; white-space: nowrap; }
   .c-cell {
     min-width: 84px;
     white-space: nowrap;

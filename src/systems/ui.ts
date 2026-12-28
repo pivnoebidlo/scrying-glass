@@ -1,7 +1,7 @@
 // Компоненты систем для окна управления: как показать и как править блок stats карточки.
 // A plugin's part for the windows — `SystemUi` (the shared part is systems/plugin.ts); a new plugin — one line in
 // UIS. A pack system has its generic sheet, editor and tracker cells; an unknown one — «field — value» and JSON.
-import type { Component } from 'svelte';
+import type { Component, Snippet } from 'svelte';
 import type { Card, CardRef, CardSummary } from '../shared/cards';
 import type { FieldValue } from '../shared/entrytypes';
 import type { Entry } from '../shared/compendium';
@@ -63,6 +63,9 @@ export interface SystemUi {
   editor?(system: string, stats: unknown): StatsEditor | undefined;
   // The cells of a combatant's row; none — hit points and defence.
   trackerCells?: TrackerCells;
+  // A system may replace the editor for individual rows, keeping the regular controls as a fallback.
+  conditionEditor?: Component<{ c: Combatant; local: Snippet; picker: Snippet }>;
+  concentrationCheck?: Component<{ c: Combatant; system: string }>;
   // Its tools in Tools (with `families` and `page`) and the core's generators it shows as its own.
   tools?: ToolDef[];
   claims?: string[];
@@ -80,6 +83,9 @@ export interface SystemUi {
   importUpdate?: Component<{ request: ImportRequest }>;
   // A block of the Integrations settings (D&D: the Long Story Short account and spell table).
   integrations?: Component;
+  partyRest?: Component;
+  roomPanel?: Component<{ onopen: (ref: CardRef) => void }>;
+  roomSheet?: StatsView;
 }
 
 export const systemUis: SystemUi[] = [dnd5eUi, pf2eUi];

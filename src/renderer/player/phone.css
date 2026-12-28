@@ -1,0 +1,59 @@
+/* Only the QR page imports these rules. The same sheets also run in desktop panes. */
+main > .sheet { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+main > .sheet > dl { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
+main > .sheet .tabs { flex-wrap: wrap; gap: 4px; }
+main > .sheet .tabs button { min-height: 42px; padding: 6px 10px; }
+main > .sheet .tabs button.active { background: var(--accent-soft); color: var(--text-normal); }
+main > .sheet :is(.slots, .boxes, .dots) { flex-wrap: wrap; gap: 7px; }
+main > .sheet button:is(.slot, .mark) { min-width: 32px; min-height: 32px; }
+main > .sheet :is(.stepper, .counter, .resets, .inventory) .btn,
+main > .sheet button.rest { min-height: 42px; min-width: 42px; justify-content: center; }
+main > .sheet .skills li { min-height: 40px; }
+main > .sheet .skills button { min-width: 44px; min-height: 40px; font-size: 17px; }
+main > .sheet .spells { line-height: 1.8; }
+@media (max-width: 580px) {
+  main > .sheet .abilities, main > .sheet .vitals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  main > .sheet .vital { min-width: 0; padding: 6px 2px; text-align: center; }
+  main > .sheet .ability {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 4px 8px;
+    background: var(--bg-secondary);
+  }
+  main > .sheet .ability .score { grid-area: 1 / 2; }
+  main > .sheet .ability .abbr, main > .sheet .ability .score,
+  main > .sheet .vital .l { font-size: 12px; color: var(--text-muted); }
+  main > .sheet .ability .mod { grid-column: span 2; font-size: 24px; min-height: 38px; }
+  main > .sheet .ability .save {
+    grid-column: span 2;
+    font-size: 13px;
+    min-height: 32px;
+    color: var(--text-normal);
+    border-top: 1px solid var(--border);
+  }
+  main > .sheet .ability .save.prof { background: var(--accent-soft); }
+}
+
+@media (min-width: 380px) and (max-width: 580px) {
+  main > .sheet .vitals.compact { grid-template-columns: 0.65fr 1.15fr 1.1fr 1.1fr; }
+  main > .sheet .vitals.compact .l { font-size: 11px; }
+}
+@media (max-width: 379px) {
+  main > .sheet .vitals.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+main > .sheet .inventory :is(.description, .equip) { min-height: 40px; }
+main > .sheet .inventory .note { min-height: 36px; }
+main > .sheet .inventory :is(textarea, input) { font-size: 16px; min-height: 42px; }
+@media (max-width: 480px) {
+  main > .sheet .inventory li { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
+  main > .sheet .inventory .item { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  main > .sheet .inventory .item { flex-wrap: wrap; }
+  main > .sheet .inventory .note { order: 1; width: 100%; }
+  main > .sheet .inventory .note-form { grid-column: 1 / -1; }
+  main > .sheet .inventory .equip { flex: none; max-width: 50%; }
+  main > .sheet .inventory .quantity { text-align: left; }
+}

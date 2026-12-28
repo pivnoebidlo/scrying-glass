@@ -2,9 +2,27 @@
 import { die } from '../../shared/dice';
 import type { TrackerDef } from '../tracker';
 import { t } from '../../shared/i18n';
-import { conditionEntry, conditionList } from './conditions';
+import { conditionEntry, conditionId, conditionList } from './conditions';
 
 export const dndTracker: TrackerDef = {
+  concentration: {
+    name: () => t('dnd.cond.concentration'),
+    is: name => conditionId(name) === 'concentration',
+    breaks: (name, remote) => ['incapacitated', 'unconscious', 'paralyzed', 'petrified', 'stunned'].includes(remote ? name : conditionId(name) ?? ''),
+    prompt: dc => t('dnd.cond.concentration') + ' · ' + t('dnd.focus.save', { dc }),
+    dc: (damage, system) => Math.min(system === 'dnd5e-2024' ? 30 : Infinity, Math.max(10, Math.floor(damage / 2))),
+  },
+  deathSaves(previous, before, damage, alreadyCounted) {
+    // Overflow belongs to a single hit. HP itself stays at zero for healing and future attacks.
+    if ((previous?.failure === 3 && !alreadyCounted) || damage <= 0 || before.max <= 0) return previous;
+    const excess = damage - before.temp - before.current;
+    if (excess >= before.max) return { ...previous, success: 0, failure: 3, excess, massive: true };
+    if (before.current > 0 && excess <= 0) return previous;
+    const stable = previous?.success === 3;
+    const saves = stable ? { ...previous, success: 0, failure: 0 } : previous ?? { success: 0, failure: 0 };
+    const failure = before.current === 0 && !alreadyCounted ? saves.failure + 1 : saves.failure;
+    return { ...saves, failure, excess: Math.max(0, excess) };
+  },
   // Labels are getters: they follow the interface language.
   init: {
     get label() {

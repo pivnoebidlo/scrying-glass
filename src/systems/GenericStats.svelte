@@ -1,5 +1,6 @@
 <!-- Характеристики карточки неизвестной системы: «поле — значение», чтобы данные не потерялись. -->
 <script lang="ts">
+  import { indexSheet } from '../renderer/lib/sheetnav.svelte';
   import { t } from '../renderer/lib/i18n.svelte';
   import type { Card } from '../shared/cards';
 
@@ -9,12 +10,13 @@
   const entries = $derived(
     card.stats && typeof card.stats === 'object' ? Object.entries(card.stats as Record<string, unknown>) : []
   );
+  indexSheet(() => entries.map(([label, v]) => ({ label, target: label, value: show(v) })));
 </script>
 
 <p class="faint">{t('sys.genericStats', { system: card.system })}</p>
 <dl>
   {#each entries as [k, v] (k)}
-    <dt>{k}</dt>
+    <dt data-jump={k}>{k}</dt>
     <dd>{show(v)}</dd>
   {/each}
 </dl>

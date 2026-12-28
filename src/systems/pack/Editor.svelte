@@ -6,8 +6,9 @@
   import { markdownKeys } from '../../renderer/lib/markdownKeys';
   import { t } from '../../renderer/lib/i18n.svelte';
   import type { CardKind } from '../../shared/cards';
-  import { blankStats, boxesOf, boxMark, clickMarks, heavyOf, insideTracks, evalFormula, loc, sectionsFor, slotGroups, type ColumnDef, type FieldDef, type PackSlot, type PackStats, type SystemPack } from '../../shared/syspack';
+  import { blankStats, boxesOf, boxMark, clickMarks, hasLiveColumns, heavyOf, insideTracks, evalFormula, loc, sectionsFor, slotGroups, type FieldDef, type PackSlot, type PackStats, type SystemPack } from '../../shared/syspack';
   import { packOf } from '../packs';
+  import { legacyInventorySection } from '..';
 
   let {
     stats = $bindable(),
@@ -15,10 +16,15 @@
     lang = 'en',
     kind = 'monster',
     draft,
-  }: { stats: PackStats; system: string; lang?: string; kind?: CardKind; draft?: SystemPack } = $props();
+    fields,
+  }: { stats: PackStats; system: string; lang?: string; kind?: CardKind; draft?: SystemPack; fields?: Set<string> } = $props();
 
   // draft — a pack not saved yet (the builder's preview).
   const pack = $derived(draft ?? (packOf(system) as SystemPack));
+  const sections = $derived(pack ? sectionsFor(pack, kind)
+    .filter((sec) => draft || sec.id !== legacyInventorySection(system))
+    .map((sec) => fields ? { ...sec, fields: sec.fields.filter((f) => fields?.has(f.key)) } : sec)
+    .filter((sec) => sec.fields.length) : []);
   // A card of another system (or an older one) — start from the pack's blank values, keep what fits.
   $effect.pre(() => {
     if (pack && (!stats || typeof stats !== 'object' || Array.isArray(stats))) stats = blankStats(pack, kind);
@@ -40,9 +46,18 @@
   }
   const rows = (f: FieldDef) => (Array.isArray(stats[f.key]) ? (stats[f.key] as Record<string, unknown>[]) : []);
   const tags = (f: FieldDef) => (Array.isArray(stats[f.key]) ? (stats[f.key] as string[]) : []);
-  const blankRow = (cols: ColumnDef[]) => Object.fromEntries(cols.map((c) => [c.key, c.type === 'number' || c.type === 'dots' ? 0 : '']));
+  function addRow(f: FieldDef) {
+    const row: PackStats = Object.fromEntries((f.columns ?? []).map((c) => [c.key, c.live ? 1 : c.type === 'number' || c.type === 'dots' ? 0 : '']));
+    if (hasLiveColumns(f)) row['_id'] = crypto.randomUUID();
+    stats[f.key] = [...rows(f), row];
+  }
   function setRow(f: FieldDef, i: number, key: string, v: unknown) {
-    stats[f.key] = rows(f).map((r, j) => (j === i ? { ...r, [key]: v } : r));
+    stats[f.key] = rows(f).map((r, j) => {
+      if (j !== i) return r;
+      const row = { ...r, [key]: v };
+      if (hasLiveColumns(f) && !row['_id']) row['_id'] = crypto.randomUUID();
+      return row;
+    });
   }
   // A cell of a slots field changed (the list grows to that place).
   function setSlot(f: FieldDef, i: number, change: Partial<PackSlot>) {
@@ -60,7 +75,7 @@
 </script>
 
 {#if pack}
-  {#each sectionsFor(pack, kind) as sec (sec.id)}
+  {#each sections as sec (sec.id)}
     <section>
       <h4>{L(sec.title)}</h4>
       <div class="grid">
@@ -110,7 +125,7 @@
         <div class="wide">
           <span class="lbl">{L(f.title)}</span>
           {#if f.type === 'textarea'}
-            <textarea rows="4" use:markdownKeys value={str(f.key)} oninput={(e) => (stats[f.key] = e.currentTarget.value)}></textarea>
+            <textarea rows="4" aria-label={L(f.title)} maxlength={fields ? 8000 : undefined} use:markdownKeys value={str(f.key)} oninput={(e) => (stats[f.key] = e.currentTarget.value)}></textarea>
           {:else if f.type === 'slots'}
             {#each slotGroups(f, stats[f.key]) as g, gi (gi)}
               <div class="slot-group">
@@ -144,19 +159,20 @@
               />
             </div>
           {:else}
-            <table>
+            <table class:compact-list={!!fields}>
               <thead><tr>{#each f.columns ?? [] as c (c.key)}<th>{L(c.title)}</th>{/each}<th></th></tr></thead>
               <tbody>
                 {#each rows(f) as row, i (i)}
                   <tr>
                     {#each f.columns ?? [] as c (c.key)}
-                      <td>
+                      <td data-title={L(c.title)}>
                         {#if c.type === 'long'}
-                          <textarea rows="3" value={String(row[c.key] ?? '')} oninput={(e) => setRow(f, i, c.key, e.currentTarget.value)}></textarea>
+                          <textarea rows="3" maxlength={fields ? 2000 : undefined} value={String(row[c.key] ?? '')} oninput={(e) => setRow(f, i, c.key, e.currentTarget.value)}></textarea>
                         {:else if c.type === 'number' || c.type === 'dots'}
-                          <input type="number" class="n" min={c.type === 'dots' ? 0 : undefined} max={c.max} value={Number(row[c.key] ?? 0)} onchange={(e) => setRow(f, i, c.key, int(c, e.currentTarget.value))} />
+                          {@const min = c.type === 'dots' || c.live ? 0 : undefined}
+                          <input type="number" class="n" aria-label={L(c.title)} {min} max={c.max} value={Number(row[c.key] ?? 0)} onchange={(e) => setRow(f, i, c.key, int({ min, max: c.max }, e.currentTarget.value))} />
                         {:else}
-                          <input type="text" value={String(row[c.key] ?? '')} oninput={(e) => setRow(f, i, c.key, e.currentTarget.value)} />
+                          <input type="text" aria-label={L(c.title)} maxlength={fields ? 2000 : undefined} value={String(row[c.key] ?? '')} oninput={(e) => setRow(f, i, c.key, e.currentTarget.value)} />
                         {/if}
                       </td>
                     {/each}
@@ -165,7 +181,7 @@
                 {/each}
               </tbody>
             </table>
-            <button type="button" class="btn small" onclick={() => (stats[f.key] = [...rows(f), blankRow(f.columns ?? [])])}><Plus size={13} /> {t('pack.addRow')}</button>
+            <button type="button" class="btn small" disabled={!!fields && rows(f).length >= 100} onclick={() => addRow(f)}><Plus size={13} /> {t('pack.addRow')}</button>
           {/if}
         </div>
       {/each}
@@ -333,6 +349,25 @@
   td input.n {
     width: 64px;
     min-width: 0;
+  }
+  @media (max-width: 520px) {
+    .compact-list, .compact-list tbody { display: block; width: 100%; }
+    .compact-list thead { display: none; }
+    .compact-list tr {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(9ch, 1fr));
+      gap: 6px;
+      padding-block: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .compact-list td { min-width: 0; padding: 0; }
+    .compact-list td[data-title]::before {
+      content: attr(data-title);
+      display: block;
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+    .compact-list td input, .compact-list td input.n { width: 100%; min-width: 0; }
   }
   .btn.small {
     align-self: flex-start;

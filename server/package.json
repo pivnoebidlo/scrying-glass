@@ -4,6 +4,17 @@
   "type": "module",
   "description": "The adventure repository service of Scrying Glass",
   "license": "GPL-3.0-or-later",
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node src/main.ts" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "relay": "node src/player-relay.ts"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
 }

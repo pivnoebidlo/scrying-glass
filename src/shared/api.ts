@@ -16,6 +16,8 @@ import type { UpdateInfo, UpdateSettings } from './updates';
 import type { TgChat, TgMessage, TgStatus, TgTable } from './telegram';
 import type { Game, ScheduleData } from './schedule';
 import type { PlayerRoll, PlayerStatus } from './players';
+import type { InventoryAction } from './inventory';
+import type { AdvancementResult, AdvancementReview } from './advancement';
 
 // The control window's title bar (main/windows.ts): the system one, or the tab bar as the title bar — with the
 // traffic lights inside (macOS) or the system buttons over the corner (Windows, Linux).
@@ -65,9 +67,13 @@ export interface Api {
   builtinSounds(): Promise<BuiltinSounds>;
 
   // The players' sheets in a browser on the local network (shared/players.ts).
+  restParty(): Promise<import('./rest').RestCandidate[]>;
+  restSheets(targets: import('./rest').RestTarget[]): Promise<boolean>;
   playerStatus(): Promise<PlayerStatus>;
   setPlayersOn(on: boolean): Promise<PlayerStatus>;
+  allowPhoneLss(token: string, allow: boolean): Promise<PlayerStatus>;
   renewPlayer(ref: CardRef): Promise<PlayerStatus>;
+  reviewAdvancement(ref: CardRef, id: string, review: AdvancementReview, comment?: string): Promise<AdvancementResult>;
   onPlayerStatus(cb: (status: PlayerStatus) => void): void;
   onPlayerRoll(cb: (who: string, roll: PlayerRoll) => void): void;
 
@@ -78,6 +84,9 @@ export interface Api {
   // или в папку бестиария хранилища folder (путь внутри хранилища). Возвращает ссылку на сохранённую.
   // scope 'srd' — правка встроенной карточки (ложится в библиотеку и заменяет встроенную под той же ссылкой).
   saveCard(scope: CardScope, card: Card, folder?: string): Promise<CardRef>;
+  updateSheetStats(ref: CardRef, before: unknown, stats: unknown): Promise<boolean>;
+  updateInventory(ref: CardRef, action: InventoryAction): Promise<boolean>;
+  inventorySuggestions(system: string, query: string): Promise<string[]>;
   // Удалить карточку: спрашивает подтверждение и про её картинки. true — удалили.
   deleteCard(ref: CardRef): Promise<boolean>;
   // Убрать правку встроенной карточки — снова как в SRD (спросит подтверждение). true — убрали.
@@ -108,6 +117,13 @@ export interface Api {
   readExport(file: string, importer: string): Promise<ImportPreview>;
   // Данные импортёра (LSS: таблица заклинаний): сколько загружено, вся таблица, очистить; событие — таблица
   // изменилась (id импортёра).
+  lssSheetCommand(card: string, member: string, command: import('./lssRoom').CombatCommand, expected?: string): Promise<import('./lssRoom').HealthResult>;
+  lssHealth(id: string, member: string, command: import('./lssRoom').CombatCommand): Promise<import('./lssRoom').HealthResult>;
+  lssCard(request: import('./lssRoom').RoomCardAction): Promise<CardRef | null>;
+  lssSheetMemory(): Promise<number>;
+  lssSheetWindow(member: string, action: import('./lssRoom').SheetWindowAction): Promise<boolean>;
+  lssRoom(action?: import('./lssRoom').RoomAction): Promise<import('./lssRoom').RoomView>;
+  onLssRoom(cb: (room: import('./lssRoom').RoomView) => void): () => void;
   importerTableSize(importer: string): Promise<number>;
   importerTable(importer: string): Promise<Record<string, unknown>>;
   onImporterTableChanged(cb: (importer: string) => void): void;
@@ -208,6 +224,7 @@ export interface Api {
   pathForFile(file: File): string;
   // The control window's title bar: chosen when the window is made (--sg-frame); the setting makes it anew.
   frame: WindowFrame;
+  controlReady(): void;
   onFullscreen(cb: (on: boolean) => void): void;
   titleBar(): Promise<TitleBarSetting>;
   setTitleBar(on: boolean): Promise<TitleBarSetting>;

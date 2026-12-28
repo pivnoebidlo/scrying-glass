@@ -9,7 +9,14 @@ import type { Combatant, Encounter, InitiativeState, StripSettings } from './typ
 import { currentSystem, type AdventuresState } from '../../shared/adventures';
 import { packOf } from '../../systems/packs';
 import type { PlayersState } from '../players/main';
-import { syncTable } from './table';
+import { afterDamage, changeHealth, syncLocalHealth } from './health';
+import { atTable, syncTable } from './table';
+
+import { setInspiration } from './inspiration';
+import { concentration } from './concentration';
+import { changeConditions, syncConditions } from './conditions';
+
+const syncSheets = (s: InitiativeState, refresh = false) => syncConditions(syncLocalHealth(s, refresh));
 
 const oldOverflow = (c: Combatant): Combatant => (c.overflow === undefined && c.attrs?.some((a) => a.id === 'str') ? { ...c, overflow: 'str' } : c);
 
@@ -69,7 +76,7 @@ export default defineModule({
 
   // В сохранённом состоянии прошлых версий нет новых настроек полосы (положение) — дополняем по умолчанию.
   // Before 0.83 a cell named str took the damage past health.
-  init: (s) => ({ ...s, display: { ...initialState.display, ...s.display }, combatants: s.combatants.map(oldOverflow), encounters: s.encounters.map((e) => ({ ...e, combatants: e.combatants.map(oldOverflow) })) }),
+  init: (s) => syncSheets({ ...s, display: { ...initialState.display, ...s.display }, combatants: s.combatants.map(oldOverflow), encounters: s.encounters.map((e) => ({ ...e, combatants: e.combatants.map(oldOverflow) })) }, true),
   // After every change here and at the table: the heroes' values follow the table.
   ownActions: true,
   afterAction(s, _before, after) {
@@ -78,10 +85,13 @@ export default defineModule({
   },
 
   actions: {
+    setInspiration,
+    concentration,
+    changeHealth,
     // A card changed (main/index.ts): the heroes' cells worked out from it follow. No other action changes then, so
     // afterAction would not run — the core hands in the system and the table's values.
     resync(s, { system, used }: { system: string; used?: PlayersState['used'] }) {
-      return syncTable(s, packOf(system), used);
+      return syncSheets(syncTable(s, packOf(system), used), true);
     },
 
     // encounter — добавить в заготовку, а не в текущий бой.
@@ -106,11 +116,30 @@ export default defineModule({
         card: c.card ?? null,
         ...(c.entry ? { entry: c.entry } : {}),
       };
-      return withList(s, encounter, (list) => [...list, full]);
+      const next = withList(s, encounter, (list) => [...list, full]);
+      return encounter ? next : syncSheets(next);
     },
 
     update(s, { id, changes, encounter }: { id: string; changes: Partial<Omit<Combatant, 'id'>>; encounter?: string }) {
-      return patch(s, id, (c) => ({ ...c, ...changes, ...(encounter && 'maxHp' in changes ? { hp: changes.maxHp ?? null } : {}) }), encounter);
+      const next = patch(s, id, (c) => {
+        const row = { ...c, ...changes, ...(encounter && 'maxHp' in changes ? { hp: changes.maxHp ?? null } : {}) };
+        if (row.hp !== 0 || row.side !== 'party' || 'card' in changes || encounter) delete row.deathSaves;
+        return row;
+      }, encounter);
+      return !encounter && ('card' in changes || 'side' in changes) ? syncSheets(next) : next;
+    },
+
+    markDeathSave(s, { id, track, mark }: { id: string; track: 'success' | 'failure'; mark: number }) {
+      if ((track !== 'success' && track !== 'failure') || !Number.isInteger(mark) || mark < 1 || mark > 3) return s;
+      const row = s.combatants.find(c => c.id === id);
+      if (!row || row.side !== 'party' || row.hp !== 0) return s;
+      const saves = row.deathSaves ?? { success: 0, failure: 0 };
+      const other = track === 'success' ? 'failure' : 'success';
+      if (saves[other] === 3 && saves[track] < mark) return s;
+      const value = saves[track] === mark ? mark - 1 : mark;
+      const deathSaves = { ...saves, [track]: value };
+      if (deathSaves.failure < 3) delete deathSaves.massive;
+      return patch(s, id, c => ({ ...c, deathSaves }));
     },
 
     moveEntry(s, { from, to }: { from: string; to: string }) {
@@ -125,6 +154,9 @@ export default defineModule({
     // Урон (amount < 0) или лечение (amount > 0). Хиты не выходят за 0 и максимум.
     // Damage past health goes to the cell of the system, if it has one (healing restores only health).
     changeHp(s, { id, amount }: { id: string; amount: number }) {
+      const row = s.combatants.find(c => c.id === id);
+      if (row?.card && row.tempHp !== undefined && atTable(row, s.combatants))
+        return changeHealth(s, { ref: row.card, action: { type: 'adjustHp', amount } });
       return patch(s, id, (c) => {
         if (c.hp === null && c.maxHp === null) return c;
         const max = c.maxHp ?? Infinity;
@@ -133,7 +165,9 @@ export default defineModule({
         const attrs = overflow && c.attrs?.some((a) => a.id === c.overflow)
           ? c.attrs.map((a) => (a.id === c.overflow ? { ...a, value: Math.max(0, a.value - overflow) } : a))
           : c.attrs;
-        return { ...c, hp: Math.min(max, Math.max(0, now + amount)), ...(attrs ? { attrs } : {}) };
+        const hp = Math.min(max, Math.max(0, now + amount));
+        const next = { ...c, hp, ...(hp > 0 && c.deathSaves ? { deathSaves: undefined } : {}), ...(attrs ? { attrs } : {}) };
+        return amount < 0 && c.maxHp ? afterDamage(next, { current: now, max, temp: 0 }, -amount) : next;
       });
     },
 
@@ -145,21 +179,23 @@ export default defineModule({
       }));
     },
 
+    changeConditions,
+
     // Replace a condition by another one in its place (a valued one changed: «Frightened 2» → «Frightened 1»); to
     // null — remove it.
     setCondition(s, { id, from, to }: { id: string; from: string; to: string | null }) {
-      return patch(s, id, (c) => ({
+      return syncConditions(patch(s, id, (c) => ({
         ...c,
         conditions: to === null ? c.conditions.filter((x) => x !== from) : c.conditions.map((x) => (x === from ? to : x)),
-      }));
+      })), id);
     },
     toggleCondition(s, { id, condition }: { id: string; condition: string }) {
-      return patch(s, id, (c) => ({
+      return syncConditions(patch(s, id, (c) => ({
         ...c,
         conditions: c.conditions.includes(condition)
           ? c.conditions.filter((x) => x !== condition)
           : [...c.conditions, condition],
-      }));
+      })), id);
     },
 
     // Fate: отметить или снять клетку стресса.
@@ -180,7 +216,7 @@ export default defineModule({
       // Если удаляют того, чей ход, ход переходит к следующему.
       const next = s.turn === id ? advance(s, 1) : s;
       const combatants = next.combatants.filter((c) => c.id !== id);
-      return { ...next, combatants, turn: combatants.length > 0 && next.turn !== id ? next.turn : null };
+      return syncSheets({ ...next, combatants, turn: combatants.length > 0 && next.turn !== id ? next.turn : null });
     },
 
     // Бросить инициативу за противников и союзников, у которых её ещё нет (all — за всех, кроме партии). Как —
@@ -253,7 +289,7 @@ export default defineModule({
       const kept = replace ? s.combatants.filter((c) => !c.encounter && c.side === 'party') : s.combatants;
       const present = (c: Combatant) => c.side === 'party' && kept.some((k) => k.side === 'party' && (c.card && k.card ? sameRef(c.card, k.card) : k.name === c.name));
       const added = e.combatants.filter((c) => !present(c)).map((c) => ({ ...fresh(c), encounter: id }));
-      return { ...s, ...(replace ? { turn: null, round: 0 } : {}), combatants: [...kept, ...added] };
+      return syncSheets({ ...s, ...(replace ? { turn: null, round: 0 } : {}), combatants: [...kept, ...added] });
     },
 
     // Turn a prepared fight off: its combatants (heroes too) leave; if no other prepared fight runs — the whole
@@ -262,7 +298,7 @@ export default defineModule({
       const others = s.combatants.some((c) => c.encounter && c.encounter !== id);
       const combatants = others ? s.combatants.filter((c) => c.encounter !== id) : [];
       const turn = combatants.some((c) => c.id === s.turn) ? s.turn : null;
-      return { ...s, combatants, turn, round: turn ? s.round : 0 };
+      return syncSheets({ ...s, combatants, turn, round: turn ? s.round : 0 });
     },
 
     setParty(s, changes: Partial<InitiativeState['party']>) {

@@ -1,5 +1,6 @@
 <!-- Right panel: the switch of the sheets on phones and the party with a QR code each. -->
 <script lang="ts">
+  import PhonePermission from './PhonePermission.svelte';
   import { Copy, Monitor, QrCode, RefreshCw } from '@lucide/svelte';
   import ContextMenu from '../../../renderer/lib/ContextMenu.svelte';
   import HelpTip from '../../../renderer/lib/HelpTip.svelte';
@@ -7,10 +8,12 @@
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import type { PlayerRow } from '../../../shared/players';
   import { players } from './players.svelte';
+  import AdvancementReview from './AdvancementReview.svelte';
 
-  let {}: ModuleProps<'players'> = $props();
+  let { app }: ModuleProps<'players'> = $props();
 
   const s = $derived(players.status);
+  const pending = $derived(Object.values(app.players.advancements ?? {}).filter((request) => request.status === 'pending'));
   let menu = $state<{ x: number; y: number; row: PlayerRow } | null>(null);
   const openMenu = (e: MouseEvent, row: PlayerRow) => {
     e.preventDefault();
@@ -20,6 +23,15 @@
     if (confirm(t('pl.renewQ', { name: row.name }))) void players.renew(row.ref);
   };
 </script>
+
+{#if pending.length}
+  <section class="pending">
+    <h3>{t('pl.adv.queue', { count: pending.length })}</h3>
+    {#each pending as request (request.id)}
+      <AdvancementReview {request} pack={app.vault.systems.find((p) => p.id === request.system)} />
+    {/each}
+  </section>
+{/if}
 
 <label class="switch">
   <input type="checkbox" checked={s.on} onchange={(e) => void players.toggle(e.currentTarget.checked)} />
@@ -41,6 +53,7 @@
         <span class="name">{row.name}</span>
         {#if row.clients}<span class="dot" title={t('pl.connected', { count: row.clients })}></span>{/if}
       </button>
+      <PhonePermission {row} />
     </li>
   {/each}
 </ul>
@@ -54,12 +67,15 @@
     items={[
       { label: t('pl.showQr'), icon: QrCode, action: () => void players.show(row) },
       { label: t('pl.copy'), icon: Copy, action: () => void navigator.clipboard.writeText(players.urlOf(row)) },
+      ...(row.relayUrl ? [{ label: t('pl.copyRelay'), icon: Copy, action: () => void navigator.clipboard.writeText(row.relayUrl!) }] : []),
       { label: t('pl.renew'), icon: RefreshCw, action: () => renew(row) },
     ]}
   />
 {/if}
 
 <style>
+  .pending { margin-bottom: 10px; }
+  .pending h3 { margin: 0 0 4px; font-size: inherit; }
   .switch {
     display: flex;
     align-items: center;

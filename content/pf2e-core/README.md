@@ -12,6 +12,8 @@ with the author's permission (its files by compendium, cached in `node_modules/.
   Player Core, Player Core 2 and GM Core. They include class features and hazards. The hazard records include
   their Foundry source in the entry footer for the full action list. The imported hazard text uses ORC-marked records and actions.
   The Russian book uses the Foundry translation for names, text and structured terms such as traits and sizes. Entries without a translation use the English text.
+- `system/pf2e.json` defines the sheet and tracker. Package release 9 added consumables. The app carries their remaining
+  quantities forward into the shared inventory, where the GM and player can add, restock and spend items directly.
 - `content.json` is the package manifest. Raise `release` when the files change. Use `npm run import-pf2e -- --cached`
   to regenerate from the checked-out Foundry revision and cached translations.
 

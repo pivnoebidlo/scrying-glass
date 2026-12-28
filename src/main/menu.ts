@@ -13,7 +13,7 @@ export function buildMenu(openSettings: (section: string) => void) {
   const settings: MenuItemConstructorOptions = { label: t('core.menu.settings'), accelerator: accelerator('settings'), click: () => openSettings('') };
   const template: MenuItemConstructorOptions[] = [
     ...(mac
-      ? [{ label: app.name, submenu: [about, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as MenuItemConstructorOptions]
+      ? [{ label: 'Scrying Glass', submenu: [about, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as MenuItemConstructorOptions]
       : [{ label: t('core.menu.file'), submenu: [settings, { type: 'separator' }, { role: 'quit' }] } as MenuItemConstructorOptions]),
     { label: t('core.menu.edit'), role: 'editMenu' },
     { label: t('core.menu.view'), role: 'viewMenu' },

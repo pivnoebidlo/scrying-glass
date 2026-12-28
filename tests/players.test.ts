@@ -10,6 +10,7 @@ import type { Entry } from '../src/shared/compendium';
 import { fieldMap, packResources, validatePack } from '../src/shared/syspack';
 import { afterReset, checkAction, usedAfter, hpShare, lanAddresses, playerCard, playerLive, playerUrl, type PlayerRoll, type PlayerView } from '../src/shared/players';
 import type { Combatant } from '../src/modules/initiative/types';
+import { changeItems, inventoryAction, MAX_QUANTITY } from '../src/shared/inventory';
 
 const card: Card = {
   format: 1, id: 'secret-id', kind: 'character', system: 'dnd5e-2024', lang: 'en', name: 'Mira', portraits: ['spoilers/mira.png'],
@@ -22,6 +23,11 @@ const fighter = (over: Partial<Combatant> = {}): Combatant => ({
 });
 
 describe('what a player gets', () => {
+  it('includes only the public fields of inventory items', () => {
+    const item = { id: 'arrow', name: 'Arrow', quantity: 3, notes: 'Hidden' };
+    expect(playerCard({ ...card, inventory: [item] }).inventory).toEqual([{ id: 'arrow', name: 'Arrow', quantity: 3 }]);
+  });
+
   it('the GM\'s notes, tags, links and paths stay home', () => {
     const text = JSON.stringify(playerCard(card));
     for (const secret of ['Betrays', 'traitor', 'account-id', 'spoilers', 'secret-id']) expect(text).not.toContain(secret);
@@ -42,6 +48,28 @@ describe('what a player gets', () => {
     expect(hpShare(30, 20)).toBe(1);
     expect(hpShare(-3, 20)).toBe(0);
     expect(hpShare(null, null)).toBe(0);
+  });
+});
+
+describe('changes to consumables', () => {
+  it('removes precisely the selected item, even if it still has stock', () => {
+    const arrows = { id: 'arrow', name: 'Arrows', quantity: 20 };
+    const potion = { id: 'potion', name: 'Potion', quantity: 1 };
+    const action = inventoryAction({ type: 'inventoryRemove', id: 'arrow' })!;
+    expect(action).toEqual({ type: 'inventoryRemove', id: 'arrow' });
+    expect(changeItems([arrows, potion], action, () => 'new')).toEqual([potion]);
+    expect(changeItems([potion], action, () => 'new')).toBeNull();
+    expect(inventoryAction({ type: 'inventoryRemove', id: '' })).toBeNull();
+  });
+
+  it('adds a new item, checks quantities and ignores unknown rows', () => {
+    expect(inventoryAction({ type: 'inventoryAdd', name: '  ', quantity: 1 })).toBeNull();
+    expect(inventoryAction({ type: 'inventoryAdd', name: 'Arrow', quantity: 1.5 })).toBeNull();
+    expect(inventoryAction({ type: 'inventoryStep', id: 'arrow', by: -2 })).toBeNull();
+    const added = changeItems([], { type: 'inventoryAdd', name: 'Arrow', quantity: MAX_QUANTITY }, () => 'arrow')!;
+    expect(added).toEqual([{ id: 'arrow', name: 'Arrow', quantity: MAX_QUANTITY }]);
+    expect(changeItems(added, { type: 'inventoryStep', id: 'other', by: 1 }, () => 'new')).toBeNull();
+    expect(changeItems(added, { type: 'inventoryStep', id: 'arrow', by: 1 }, () => 'new')).toBeNull();
   });
 });
 
@@ -226,6 +254,7 @@ describe('the server', () => {
   const view = (hp: number): PlayerView => ({ lang: 'en', card: playerCard(card), portrait: null, live: { hp, maxHp: 20, conditions: [], down: false, round: 0, turn: false }, usage: {}, entries: ['Shield'], conditions: [], puzzle: null });
   let current: PlayerView | null;
   const acted: unknown[] = [];
+  const submissions: unknown[] = [];
 
   function start() {
     const root = mkdtempSync(path.join(tmpdir(), 'sg-players-'));
@@ -246,6 +275,11 @@ describe('the server', () => {
         return true;
       },
       entry: (t, name) => (t === 'good' && name === 'Щит и меч' ? { title: name, type: 'spell', fields: {}, body: 'text' } : null),
+      submitAdvancement: async (t, body) => {
+        if (t !== 'good') return false;
+        submissions.push(body);
+        return true;
+      },
     }, root);
     return server.listen(0);
   }
@@ -263,6 +297,18 @@ describe('the server', () => {
     });
 
   afterEach(() => server.close());
+
+  it('accepts a larger draft with its sheet token without raising the regular action limit', async () => {
+    const port = await start();
+    const url = `http://127.0.0.1:${port}/api/`;
+    const changes = [{ key: 'feat_text', before: '', after: 'Черта '.repeat(400) }];
+    const body = JSON.stringify(changes);
+    const post = (route: string) => fetch(url + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    expect((await post('bad/advancement')).status).toBe(404);
+    expect((await post('good/action')).status).toBe(413);
+    expect((await post('good/advancement')).status).toBe(204);
+    expect(submissions).toEqual([changes]);
+  });
 
   it('the token opens one sheet, anything else — nothing', async () => {
     const port = await start();
@@ -364,4 +410,15 @@ describe('a sheet and the codes on the players\' screen', () => {
     expect(mod.init!({ used: {}, codes: true }, {} as never).codes).toBe(false);
     expect(mod.actions.showCodes({ used: {} }, { on: true }).codes).toBe(true);
   });
+});
+
+it('keeps item descriptions across quantity changes and rejects outdated edits', () => {
+  const item = { id: 'one', name: 'Potion', quantity: 2 };
+  const action = inventoryAction({ type: 'inventoryDescribe', id: 'one', before: '', description: ' Heal  ' })!;
+  const rows = changeItems([item], action, () => '')!;
+  expect(rows[0]?.description).toBe('Heal');
+  expect(changeItems(rows, { type: 'inventoryStep', id: 'one', by: -1 }, () => '')?.[0])
+    .toMatchObject({ description: 'Heal', quantity: 1 });
+  expect(changeItems(rows, action, () => '')).toBeNull();
+  expect(inventoryAction({ ...action, description: 'x'.repeat(1501) })).toBeNull();
 });

@@ -4,7 +4,13 @@ import type { Loc } from '../../shared/syspack';
 export type Side = CardSide;
 export { SIDE_TITLES as SIDES } from '../../shared/cards';
 
+export interface DeathSaves { success: number; failure: number }
+
 export interface Combatant {
+  inspired?: boolean;
+  focus?: { checks: number[]; remote?: { id: string; current: number; temp: number; max: number } };
+  // The last external values let the GM keep a local correction across unrelated sheet updates.
+  deathSaves?: DeathSaves & { excess?: number; massive?: boolean; lss?: DeathSaves & { id: string } };
   id: string;
   name: string;
   // Результат броска инициативы (null — ещё не бросали).
@@ -12,6 +18,7 @@ export interface Combatant {
   // Бонус инициативы: для броска за противников и при равенстве.
   bonus: number;
   hp: number | null;
+  tempHp?: number;
   maxHp: number | null;
   ac: number | null;
   side: Side;
@@ -74,6 +81,11 @@ export interface Encounter {
 }
 
 export interface InitiativeState {
+  inspiration?: import('./inspiration').InspirationEdit[];
+  sheetConditions?: Record<string, string[]>;
+  health?: Record<string, import('../../shared/health').Health>;
+  // Display-only labels, never persisted or copied into encounter templates.
+  displayConditions?: Record<string, string[]>;
   combatants: Combatant[];
   encounters: Encounter[];
   // Чей ход (id). null — бой не начат.

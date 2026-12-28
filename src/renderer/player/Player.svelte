@@ -4,23 +4,32 @@
   import type { Component } from 'svelte';
   import { onMount } from 'svelte';
   import type { Card } from '../../shared/cards';
-  import { afterReset, hpShare, type PlayerAction, type PlayerRoll, type PlayerUsage, type PlayerView } from '../../shared/players';
+  import { afterReset, countUsed, hpShare, type PlayerAction, type PlayerRoll, type PlayerUsage, type PlayerView } from '../../shared/players';
   import PuzzlePanel from './PuzzlePanel.svelte';
   import { setNameIndex } from '../../shared/nameindex';
   import { registerPacks, sheetResources } from '../../systems/packs';
+  import SheetConditions from '../lib/SheetConditions.svelte';
+  import type { ConditionEdit } from '../../modules/initiative/conditions';
+  import { phoneCombat } from './phoneCombat';
+  import { systemOf } from '../../systems';
   import { sheetOf } from '../../systems/sheets';
   import { peekEntry } from '../lib/entry/peek.svelte';
   import { applyLang, t } from '../lib/i18n.svelte';
   import { sheetUsage } from '../lib/sheetusage.svelte';
   import EntrySheet from './EntrySheet.svelte';
+  import SheetMenu from './SheetMenu.svelte';
+  import { provideNavigation } from '../lib/sheetnav.svelte';
   import LastRoll from './LastRoll.svelte';
+  import AdvancementEditor from './AdvancementEditor.svelte';
+  import type { AdvancementChange } from '../../shared/advancement';
 
+  const navigation = provideNavigation();
   const RETRY = 3000;
   const token = location.pathname.split('/')[2] ?? '';
   const api = (what: string) => `/api/${encodeURIComponent(token)}/${what}`;
 
   let view = $state.raw<PlayerView | null>(null);
-  let Sheet = $state.raw<Component<{ card: Card<any> }> | null>(null);
+  let Sheet = $state.raw<Component<{ card: Card<any>; localStats?: unknown; live?: PlayerView['lss'] }> | null>(null);
   let sheetFor = '';
   let lost = $state(false);
   let gone = $state(false);
@@ -39,12 +48,56 @@
   }
   // A roll for the GM's log: lost with the connection, nothing here depends on it.
   async function tell(roll: PlayerRoll) {
+    if (view?.relay) return;
     await fetch(api('action'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(roll) }).catch(() => undefined);
   }
   sheetUsage.host = {
     player: true,
+    get hpInHeader() { return headerHp; },
+    async lss(nonce, command) {
+      if (lost || gone || view?.relay || view?.lss?.controls?.nonce !== nonce) return 'unavailable';
+      try {
+        const response = await fetch(api('lss'), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nonce, command }),
+        });
+        if (response.ok) return (await response.json()).status;
+      } catch {
+        // The server might already have applied this command. Never repeat the POST.
+        later();
+      }
+      return 'unknown';
+    },
+    get view() { return view?.relay === true; },
     used: () => view?.usage ?? {},
     set: (_card, key, used) => void act({ type: 'use', key, used }, { ...view?.usage, [key]: used }),
+    count: (_card, key, limit, by) => void act({ type: 'count', key, by }, { ...view?.usage, [key]: countUsed(view?.usage[key] ?? 0, limit, by) }),
+    get itemEntries() { return view?.itemEntries; },
+    health() {
+      const hp = view?.health;
+      if (!hp || view?.relay || view?.lss) return;
+      return { ...hp, rest: request => sendSheetAction(request), change: action => sendSheetAction(action) };
+      async function sendSheetAction(action: import('../../shared/rest').RestRequest | import('../../shared/health').HealthAction) {
+        if (lost || gone || view?.relay || view?.lss || !view?.health) return false;
+        try {
+          const response = await fetch(api('action'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
+          if (!response.ok) await load();
+          return response.ok;
+        } catch { later(); return false; }
+      }
+    },
+    async inventory(action) {
+      try {
+        return (await fetch(api('action'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })).ok;
+      } catch {
+        later();
+        return false;
+      }
+    },
+    async inventorySuggestions(query) {
+      const res = await fetch(api('inventory-suggestions') + '?q=' + encodeURIComponent(query));
+      return res.ok ? await res.json() as string[] : [];
+    },
     reset: (card, id) => void act({ type: 'reset', id }, afterReset(view?.usage ?? {}, sheetResources(card).resets[id] ?? [])),
   };
 
@@ -100,6 +153,26 @@
     }
   }
 
+  async function changeCondition(edit: ConditionEdit) {
+    if (lost || gone || view?.relay || view?.lss || !view?.sheetConditions) return false;
+    try {
+      const response = await fetch(api('action'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit) });
+      if (!response.ok) await load();
+      return response.ok;
+    } catch { later(); return false; }
+  }
+
+  async function sendAdvancement(changes: AdvancementChange[]): Promise<boolean> {
+    try {
+      const res = await fetch(api('advancement'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
+      if (!res.ok) void load();
+      return res.ok;
+    } catch {
+      later();
+      return false;
+    }
+  }
+
   onMount(() => {
     void load();
     // A phone that slept: its stream may be dead without saying so.
@@ -110,7 +183,14 @@
     return () => document.removeEventListener('visibilitychange', wake);
   });
 
-  const live = $derived(view?.live ?? null);
+  const { live, headerHp } = $derived(phoneCombat(view));
+  const active = $derived(!view?.relay && !view?.lss ? view?.sheetConditions : undefined);
+  const focusPrompt = $derived.by(() => {
+    if (!view || !live?.focusChecks?.[0]) return;
+    const rules = systemOf(view.card.system).tracker.concentration;
+    return rules?.prompt(rules.dc(live.focusChecks[0], view.card.system));
+  });
+  const showFight = $derived(live && (focusPrompt || headerHp || live.turn || live.down || (!active && live.conditions.length) || live.round));
 
   // Haptic feedback when it becomes this player's turn.
   let prevTurn = false;
@@ -132,10 +212,18 @@
       {#if view.portrait}<img src="{api('portrait')}?v={view.portrait}" alt="" />{/if}
       <h1>{view.card.name}</h1>
     </header>
-    {#if live}
+    {#if view.lss}
+      <div class="source" class:stale={lost || view.lss.stale} role="status">
+        {t(lost || view.lss.stale ? 'pl.page.lssStale' : view.lss.controls ? 'pl.page.lssEdit' : 'pl.page.lssLive')}
+      </div>
+    {/if}
+    {#if view.advancement}
+      <AdvancementEditor card={view.card} pack={view.pack} submission={view.advancement.submission} {token} {lost} send={sendAdvancement} />
+    {/if}
+    {#if live && showFight}
       <section class="live" class:turn={live.turn} class:down={live.down}>
         {#if live.turn}<strong class="now">{t('pl.page.turn')}</strong>{/if}
-        {#if live.hp !== null}
+        {#if headerHp && live.hp !== null}
           <div class="hp">
             <span>{t('pl.page.hp')}</span>
             <b>{live.hp}{live.maxHp !== null ? ` / ${live.maxHp}` : ''}</b>
@@ -143,14 +231,20 @@
           {#if live.maxHp}<div class="bar"><i style:width="{hpShare(live.hp, live.maxHp) * 100}%"></i></div>{/if}
         {/if}
         {#if live.down}<p>{t('pl.page.down')}</p>{/if}
-        {#if live.conditions.length}<ul>{#each live.conditions as c (c)}<li>{#if view.conditions.includes(c)}<button onclick={() => peekEntry(c)}>{c}</button>{:else}{c}{/if}</li>{/each}</ul>{/if}
+        {#if !active && live.conditions.length && !(view.lss && focusPrompt)}<ul>{#each live.conditions as c (c)}<li>{#if view.conditions.includes(c)}<button onclick={() => peekEntry(c)}>{c}</button>{:else}{c}{/if}</li>{/each}</ul>{/if}
+        {#if focusPrompt}<p role="status"><strong>{focusPrompt}</strong></p>{/if}
         {#if live.round}<small>{t('pl.page.round', { round: live.round })}</small>{/if}
       </section>
+    {/if}
+    {#if active}
+      <SheetConditions system={view.card.system} {active} entries={view.conditions}
+        change={lost ? undefined : changeCondition} />
     {/if}
     {#if view.puzzle}
       <PuzzlePanel grid={view.puzzle.grid} play={view.puzzle.play} onTap={(cell) => void act({ type: 'puzzle', cell }, view!.usage)} />
     {/if}
-    {#if Sheet}<div class="sheet"><Sheet card={view.card} /></div>{/if}
+    {#if Sheet}<div class="sheet"><Sheet localStats={view.card.stats} card={view.lss ? { ...view.card, stats: view.lss.stats } : view.card} live={lost && view.lss ? { ...view.lss, controls: undefined } : view.lss} /></div>{/if}
+    <SheetMenu {navigation} theme={view.theme} />
     <LastRoll send={(roll) => void tell(roll)} />
     <EntrySheet {api} />
   {/if}
@@ -180,6 +274,8 @@
     color: var(--text-muted);
     text-align: center;
   }
+  .source { color: var(--text-muted); margin: 0 0 10px; font-size: 13px; }
+  .source.stale { color: var(--warning); }
   .lost {
     position: sticky;
     top: 0;
@@ -249,7 +345,7 @@
   .bar i {
     display: block;
     height: 100%;
-    background: var(--success);
+    background: var(--accent);
     transition: width 0.3s;
   }
   .down .bar i {

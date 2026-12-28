@@ -1,4 +1,5 @@
 // D&D 5e conditions for the initiative tracker and how to find them in the compendium.
+import type { RoomMember } from '../../shared/lssRoom';
 import { LANGS, t, tr, type Key, type Lang } from '../../shared/i18n';
 
 const IDS = [
@@ -34,7 +35,19 @@ const key = (id: ConditionId) => `dnd.cond.${id}` as Key;
 export const conditionList = () => IDS.map((id) => t(key(id)));
 
 // What to look for in the compendium: the condition as written and its full names in any language we know.
+export const conditionId = (name: string) =>
+  IDS.find(x => (Object.keys(LANGS) as Lang[]).some(l => tr(l, key(x)) === name));
+
 export function conditionEntry(c: string): string[] {
-  const id = IDS.find((x) => (Object.keys(LANGS) as Lang[]).some((l) => tr(l, key(x)) === c));
+  const id = conditionId(c);
   return id ? [c, ...ENTRY[id]] : [c];
+}
+
+// Local conditions remain in the vault until the character returns to SG.
+export function roomConditions(member: RoomMember): string[] {
+  if (member.freshness !== 'current') return [];
+  const result = (member.details?.conditions ?? []).map(c => t(key(c.id)));
+  const level = member.details?.exhaustion;
+  if (level) result.push(t(key('exhaustion')) + ' ' + level);
+  return result;
 }

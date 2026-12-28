@@ -3,6 +3,7 @@
 import { mount } from 'svelte';
 import { resolveLang } from '../../shared/i18n';
 import '../lib/theme.css';
+import './phone.css';
 import { applyLang } from '../lib/i18n.svelte';
 import Player from './Player.svelte';
 

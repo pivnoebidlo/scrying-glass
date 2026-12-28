@@ -2,6 +2,7 @@
 // блок stats описывает система (src/systems/<система>/). Только типы и чистые функции.
 import { t } from './i18n';
 import { assetUrl, libraryAsset } from './vault';
+import type { InventoryItem } from './inventory';
 
 
 export type CardKind = 'monster' | 'npc' | 'character';
@@ -65,15 +66,19 @@ export interface Card<S = unknown> {
   // Заметки мастера, игроки их не видят.
   notes: string;
   stats: S;
+  inventory?: InventoryItem[];
   // Откуда карточка импортирована: по id повторный импорт обновляет её, а не создаёт новую.
   // Ids of the character in other services, by importer ({ lss: '…' }).
   links?: Record<string, string>;
+  // Manual room links and pauses are independent of the import source.
+  roomCharacter?: string;
+  roomPaused?: boolean;
   // Правка встроенной карточки (файл библиотеки): id карточки SRD, которую она заменяет везде (main/cards.ts).
   overrides?: string;
 }
 
 // Краткое описание карточки для списков и поиска. Считает ядро, чтобы не гонять в окна полные карточки.
-export interface CardSummary {
+export interface CardSummary extends Pick<Card, 'links' | 'roomCharacter' | 'roomPaused'> {
   ref: CardRef;
   kind: CardKind;
   system: string;

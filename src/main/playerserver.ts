@@ -4,8 +4,10 @@
 import { createReadStream, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import type { Entry } from '../shared/compendium';
+import type { HealthResult } from '../shared/lssRoom';
 import type { PlayerView } from '../shared/players';
 
 export interface PlayerSource {
@@ -13,9 +15,12 @@ export interface PlayerSource {
   // The picture's file.
   portrait(token: string): Promise<string | null>;
   // An entry named on the sheet: nothing else of the compendium can be asked for.
-  entry(token: string, name: string): Entry | null;
+  entry(token: string, name: string, itemId?: string): Entry | null;
   // What a player did; false — not allowed.
+  lss?(token: string, body: unknown): Promise<HealthResult>;
   act(token: string, action: unknown): Promise<boolean>;
+  inventorySuggestions?(token: string, query: string): string[];
+  submitAdvancement?(token: string, changes: unknown): Promise<boolean>;
 }
 
 const TYPES: Record<string, string> = {
@@ -35,6 +40,7 @@ const PICTURE = /^image\//;
 const HEARTBEAT = 25_000;
 const TRIES = 10;
 const BODY = 1024;
+const ADVANCEMENT_BODY = 80 * 1024;
 
 const SECURITY = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -54,22 +60,25 @@ export class PlayerServer {
   private beat: ReturnType<typeof setInterval> | null = null;
   // Told when phones connect or leave.
   onClients: () => void = () => {};
+  onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  private readonly source: PlayerSource;
+  private readonly root: string;
 
   // root — the built pages (out/renderer).
-  constructor(
-    private source: PlayerSource,
-    private root: string
-  ) {}
+  constructor(source: PlayerSource, root: string) {
+    this.source = source;
+    this.root = root;
+  }
 
   get port() {
     return (this.server?.address() as AddressInfo | null)?.port ?? 0;
   }
 
   // The port stays the same from game to game, so a saved link keeps working; taken — the next one.
-  async listen(port: number): Promise<number> {
+  async listen(port: number, host = '0.0.0.0'): Promise<number> {
     for (let i = 0; ; i++) {
       try {
-        await this.tryListen(port === 0 ? 0 : port + i);
+        await this.tryListen(port === 0 ? 0 : port + i, host);
         break;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE' || i + 1 >= TRIES) throw e;
@@ -79,11 +88,13 @@ export class PlayerServer {
     return this.port;
   }
 
-  private tryListen(port: number) {
+  private tryListen(port: number, host: string) {
     return new Promise<void>((resolve, reject) => {
       const server = createServer((req, res) => void this.handle(req, res).catch(() => this.fail(res, 500)));
+      const upgrade = this.onUpgrade;
+      if (upgrade) server.on('upgrade', upgrade);
       server.once('error', reject);
-      server.listen(port, '0.0.0.0', () => {
+      server.listen(port, host, () => {
         server.off('error', reject);
         this.server = server;
         resolve();
@@ -144,12 +155,21 @@ export class PlayerServer {
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
     const [url = '/', query = ''] = (req.url ?? '/').split('?');
-    const posted = /^\/api\/([\w-]+)\/action$/.exec(url);
-    if (posted && req.method === 'POST') return this.action(req, res, posted[1]!);
+    const posted = /^\/api\/([\w-]+)\/(action|advancement|lss)$/.exec(url);
+    if (posted && req.method === 'POST') {
+      if (posted[2] === 'lss') {
+        if (!this.source.lss) return this.fail(res, 404);
+        return this.action(req, res, posted[1]!, (token, body) => this.source.lss!(token, body), BODY);
+      }
+      const advance = posted[2] === 'advancement';
+      const receive = advance ? this.source.submitAdvancement : this.source.act;
+      if (!receive) return this.fail(res, 404);
+      return this.action(req, res, posted[1]!, (token, body) => receive.call(this.source, token, body), advance ? ADVANCEMENT_BODY : BODY);
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return this.fail(res, 405);
     if (url.startsWith('/p/')) return this.file(req, res, path.join(this.root, 'player/index.html'), 'text/html; charset=utf-8');
     if (url.startsWith('/assets/')) return this.asset(req, res, url);
-    const api = /^\/api\/([\w-]+)\/(view|portrait|events|entry)$/.exec(url);
+    const api = /^\/api\/([\w-]+)\/(view|portrait|events|entry|inventory-suggestions)$/.exec(url);
     if (!api) return this.fail(res, 404);
     const token = api[1]!;
     const view = this.source.view(token);
@@ -159,8 +179,14 @@ export class PlayerServer {
       return void res.end(JSON.stringify(view));
     }
     if (api[2] === 'events') return this.stream(res, token, view);
+    if (api[2] === 'inventory-suggestions') {
+      const names = this.source.inventorySuggestions?.(token, new URLSearchParams(query).get('q') ?? '') ?? [];
+      res.writeHead(200, { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8' });
+      return void res.end(JSON.stringify(names));
+    }
     if (api[2] === 'entry') {
-      const entry = this.source.entry(token, new URLSearchParams(query).get('name') ?? '');
+      const params = new URLSearchParams(query);
+      const entry = this.source.entry(token, params.get('name') ?? '', params.get('item') ?? undefined);
       if (!entry) return this.fail(res, 404);
       res.writeHead(200, { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8' });
       return void res.end(JSON.stringify(entry));
@@ -172,13 +198,14 @@ export class PlayerServer {
   }
 
   // Only JSON: a form on some other page cannot send it, and a browser asks first for a request of this type.
-  private async action(req: IncomingMessage, res: ServerResponse, token: string) {
+  private async action(req: IncomingMessage, res: ServerResponse, token: string, receive: (token: string, body: unknown) => Promise<boolean | HealthResult>, limit: number) {
     if (!this.source.view(token)) return this.fail(res, 404);
     if (!req.headers['content-type']?.startsWith('application/json')) return this.fail(res, 415);
     let body = '';
+    req.setEncoding('utf8');
     for await (const chunk of req) {
       body += String(chunk);
-      if (body.length > BODY) return this.fail(res, 413);
+      if (body.length > limit) return this.fail(res, 413);
     }
     let action: unknown;
     try {
@@ -186,7 +213,12 @@ export class PlayerServer {
     } catch {
       return this.fail(res, 400);
     }
-    if (!(await this.source.act(token, action))) return this.fail(res, 400);
+    const result = await receive(token, action);
+    if (!result) return this.fail(res, 400);
+    if (typeof result === 'string') {
+      res.writeHead(200, { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8' });
+      return void res.end(JSON.stringify({ status: result }));
+    }
     res.writeHead(204, SECURITY);
     res.end();
   }

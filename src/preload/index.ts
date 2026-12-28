@@ -9,9 +9,13 @@ const api: Api = {
 
   builtinSounds: () => ipcRenderer.invoke('sounds:builtin'),
 
+  restParty: () => ipcRenderer.invoke('players:restParty'),
+  restSheets: targets => ipcRenderer.invoke('players:rest', targets),
   playerStatus: () => ipcRenderer.invoke('players:status'),
   setPlayersOn: (on) => ipcRenderer.invoke('players:setOn', on),
+  allowPhoneLss: (token, allow) => ipcRenderer.invoke('players:lss', token, allow),
   renewPlayer: (ref) => ipcRenderer.invoke('players:renew', ref),
+  reviewAdvancement: (ref, id, review, comment) => ipcRenderer.invoke('players:reviewAdvancement', ref, id, review, comment),
   onPlayerStatus: (cb) => { ipcRenderer.on('players:status', (_e, s) => cb(s)); },
   onPlayerRoll: (cb) => { ipcRenderer.on('players:roll', (_e, who, roll) => cb(who, roll)); },
 
@@ -19,6 +23,9 @@ const api: Api = {
   getCard: (ref) => ipcRenderer.invoke('cards:get', ref),
   onCardsChanged: (cb) => { ipcRenderer.on('cards:changed', () => cb()); },
   saveCard: (scope, card, folder) => ipcRenderer.invoke('cards:save', { scope, card, folder }),
+  updateSheetStats: (ref, before, stats) => ipcRenderer.invoke('cards:sheetStats', ref, before, stats),
+  updateInventory: (ref, action) => ipcRenderer.invoke('cards:updateInventory', ref, action),
+  inventorySuggestions: (system, query) => ipcRenderer.invoke('cards:inventorySuggestions', system, query),
   deleteCard: (ref) => ipcRenderer.invoke('cards:delete', ref),
   revertSrdCard: (ref) => ipcRenderer.invoke('cards:revertSrd', ref),
   setSrdPortraits: (ref, portraits) => ipcRenderer.invoke('cards:setSrdPortraits', { ref, portraits }),
@@ -31,6 +38,17 @@ const api: Api = {
   importCards: (files, scope, folder, asNew, system) => ipcRenderer.invoke('cards:import', { files, scope, folder, asNew, system }),
   pickExport: (importer) => ipcRenderer.invoke('cards:pickExport', importer),
   readExport: (file, importer) => ipcRenderer.invoke('cards:readExport', { file, importer }),
+  lssSheetCommand: (card, member, command, expected) => ipcRenderer.invoke('lss:sheetCommand', card, member, command, expected),
+  lssHealth: (id, member, amount) => ipcRenderer.invoke('lss:health', id, member, amount),
+  lssCard: request => ipcRenderer.invoke('lss:card', request),
+  lssSheetMemory: () => ipcRenderer.invoke('lss:sheetMemory'),
+  lssSheetWindow: (member, action) => ipcRenderer.invoke('lss:sheetWindow', member, action),
+  lssRoom: action => ipcRenderer.invoke('lss:room', action),
+  onLssRoom: cb => {
+    const listener = (_event: Electron.IpcRendererEvent, room: import('../shared/lssRoom').RoomView) => cb(room);
+    ipcRenderer.on('lss:changed', listener);
+    return () => { ipcRenderer.removeListener('lss:changed', listener); };
+  },
   importerTableSize: (importer) => ipcRenderer.invoke('importers:tableSize', importer),
   importerTable: (importer) => ipcRenderer.invoke('importers:table', importer),
   onImporterTableChanged: (cb) => { ipcRenderer.on('importers:tableChanged', (_e, id: string) => cb(id)); },
@@ -98,6 +116,7 @@ const api: Api = {
   // The path of a file dropped from Finder or Explorer (File.path is gone in recent Electron).
   pathForFile: (file) => webUtils.getPathForFile(file),
   frame: (process.argv.find((a) => a.startsWith('--sg-frame='))?.slice('--sg-frame='.length) ?? 'system') as WindowFrame,
+  controlReady: () => ipcRenderer.send('control:ready'),
   onFullscreen: (cb) => { ipcRenderer.on('window:fullscreen', (_e, on: boolean) => cb(on)); },
   titleBar: () => ipcRenderer.invoke('window:titleBar'),
   setTitleBar: (on) => ipcRenderer.invoke('window:setTitleBar', on),
