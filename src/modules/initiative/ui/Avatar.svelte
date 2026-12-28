@@ -1,13 +1,13 @@
 <!-- Портрет участника боя или первая буква имени. -->
 <script lang="ts">
-  import { assetUrl, thumb } from '../../../shared/vault';
+  import CombatPortrait from './CombatPortrait.svelte';
   import type { Combatant } from '../types';
 
   let { c, size = '28px' }: { c: Combatant; size?: string } = $props();
 </script>
 
 <span class="avatar {c.side}" style:--size={size}>
-  {#if c.portrait}<img src={thumb(assetUrl(c.portrait), 48)} alt="" />{:else}{c.name.slice(0, 1).toUpperCase()}{/if}
+  <CombatPortrait {c} small />
 </span>
 
 <style>
@@ -34,10 +34,5 @@
   }
   .enemy {
     background: #8f2f2f;
-  }
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 </style>

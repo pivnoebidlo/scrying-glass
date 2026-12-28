@@ -6,7 +6,7 @@
   import { fade, fly } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
-  import { assetUrl } from '../../../shared/vault';
+  import CombatPortrait from './CombatPortrait.svelte';
   import { down, ordered, woundOf } from '../order';
   import type { Combatant } from '../types';
 
@@ -27,7 +27,7 @@
       {#each visible as c (c.id)}
         <div class="c {c.side}" class:turn={c.id === ms.turn} class:down={down(c)} animate:flip={{ duration: 300 }} in:fly|global={{ y: -10, duration: 250 }}>
           <div class="avatar">
-            {#if c.portrait}<img src={assetUrl(c.portrait)} alt="" />{:else}<span class="letter">{c.name.slice(0, 1).toUpperCase()}</span>{/if}
+            <CombatPortrait {c} />
             <div class="wound" style:--w={wound(c)}></div>
           </div>
           {#if d.names}<div class="name">{c.name}</div>{/if}
@@ -159,11 +159,6 @@
     box-shadow:
       0 0 0 calc(var(--u) * 0.3) #fff,
       0 0 calc(var(--u) * 2.2) calc(var(--u) * 0.4) rgba(255, 255, 255, 0.7);
-  }
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
   /* Ранения: портрет окрашивается в красный (оттенок, яркость картинки сохраняется) и по краям наливается
      кровью — тем сильнее, чем меньше хитов осталось. */

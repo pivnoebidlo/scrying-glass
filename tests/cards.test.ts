@@ -1,3 +1,4 @@
+import { tree } from './helpers';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -6,7 +7,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 // Built-in bestiary: D&D's package (content/dnd5e-srd, as if installed in the test's library); no windows.
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, BrowserWindow: { getAllWindows: () => [] } }));
 
-const { getCard, importCards, initCards, isEditedSrd, listCards, revertSrd, saveCard, setLibrary, updateFromExport, updateInventory } = await import('../src/main/cards');
+const { setCardsVault, getCard, importCards, initCards, isEditedSrd, listCards, revertSrd, saveCard, setLibrary, updateFromExport, updateInventory } = await import('../src/main/cards');
 const { listTrash } = await import('../src/main/trash');
 
 const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-cards-'));
@@ -115,4 +116,25 @@ describe('обновление персонажа из Long Story Short', () => 
     expect([r.count, r.matches]).toEqual([1, []]);
     expect(brunos()).toHaveLength(2);
   });
+});
+
+it('uses an available vault portrait without erasing missing paths from a character sheet', () => {
+  const root = path.join(lib, 'vault');
+  fs.mkdirSync(path.join(root, 'party'), { recursive: true });
+  const portraits = ['party/missing.jpg', 'party/ok.jpg'];
+  const hero = { ...getCard(ref)!, id: 'hero', kind: 'character', portraits };
+  fs.writeFileSync(path.join(root, 'party/hero.json'), JSON.stringify(hero));
+  fs.writeFileSync(path.join(root, 'party/ok.jpg'), 'image');
+  const scan = () => {
+    setCardsVault(root, tree(['party/hero.json', ...portraits]));
+    return listCards().find(c => c.ref.id === 'hero')!;
+  };
+  try {
+    expect(scan()).toMatchObject({ portrait: 'party/ok.jpg', images: ['party/ok.jpg'] });
+    fs.unlinkSync(path.join(root, 'party/ok.jpg'));
+    expect(scan()).toMatchObject({ portrait: null, images: [] });
+    expect(getCard({ scope: 'vault', id: 'hero' })?.portraits).toEqual(portraits);
+    fs.writeFileSync(path.join(root, 'party/missing.jpg'), 'restored');
+    expect(scan().portrait).toBe('party/missing.jpg');
+  } finally { setCardsVault(null, null); }
 });

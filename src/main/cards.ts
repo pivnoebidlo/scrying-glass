@@ -329,6 +329,12 @@ function summarize(ref: CardRef, c: Card): CardSummary {
     /* карточка заполнена не до конца — покажем без подробностей */
   }
   const file = files.get(refKey(ref));
+  // Ignore missing files in the UI only. Keep the original paths in the editable
+  // card so a restored portrait is picked up on the next vault scan.
+  const portraits = ref.scope === 'vault' ? c.portraits.filter(p => {
+    const file = typeof p === 'string' && inside(vaultRoot, p);
+    try { return file && fs.statSync(file).isFile(); } catch { return false; }
+  }) : c.portraits;
   return {
     ref,
     kind: c.kind,
@@ -342,8 +348,8 @@ function summarize(ref: CardRef, c: Card): CardSummary {
     ...(ref.scope === 'vault' && file && vaultRoot ? { folder: cardFolder(file), file: toRel(vaultRoot, file) } : {}),
     side: c.side ?? defaultSide(c.kind),
     tags: c.tags,
-    portrait: c.portraits[0] ?? null,
-    images: c.portraits.map((p) => cardAsset(ref.scope, p)),
+    portrait: portraits[0] ?? null,
+    images: portraits.map((p) => cardAsset(ref.scope, p)),
     subtitle,
     rank,
     combat,

@@ -111,6 +111,7 @@ export async function installUpdate(filePath: string): Promise<void> {
       '[ -z "$NEW" ] && exit 1',
       'mv "$BUNDLE" "$BUNDLE.old" && mv "$NEW" "$BUNDLE" && rm -rf "$BUNDLE.old" "$D" "$ZIP"',
       'xattr -dr com.apple.quarantine "$BUNDLE" 2>/dev/null || true',
+      'touch "$BUNDLE"',
       'open "$BUNDLE"',
     ];
     const sh = join(app.getPath('temp'), 'sg-update.sh');

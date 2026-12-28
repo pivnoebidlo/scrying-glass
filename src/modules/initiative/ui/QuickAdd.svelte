@@ -4,14 +4,15 @@
 <script lang="ts">
   import { t } from '../../../renderer/lib/i18n.svelte';
   import { thumb } from '../../../shared/vault';
-  import { Plus, Shield, Skull, User, Users } from '@lucide/svelte';
+  import { Plus, Shield, UserRoundCog, Skull, User, Users } from '@lucide/svelte';
   import { onMount } from 'svelte';
-  import { dispatch } from '../../../renderer/lib/store.svelte';
+  import { dispatch, store } from '../../../renderer/lib/store.svelte';
   import { cardImageUrl, type CardSummary } from '../../../shared/cards';
   import { bestiary, connectCards } from '../../bestiary/ui/cards.svelte';
   import { addToInitiative } from '../../bestiary/ui/combat';
   import { SIDES, type Side } from '../types';
-  import { addParty, suggest, trackerHere } from './quick';
+  import { addParty, adventureHere, partyOptions, savedRoster, suggest, trackerHere } from './quick';
+  import ListPicker, { type PickOption } from '../../../renderer/lib/ListPicker.svelte';
   import { fromFields } from '../../../systems/tracker';
 
   let { encounter }: { encounter?: string } = $props();
@@ -69,9 +70,43 @@
     values = {};
   }
 
-  async function party() {
-    const n = await addParty(encounter);
+  let adding = $state(false);
+  let roster = $state.raw<{ options: PickOption[]; initial: string[]; adventure: string | null; root: string | null }>();
+
+  async function addMembers(ids: string[]) {
+    const n = await addParty(ids, encounter);
     flash(n ? t('init.partyAdded', { count: n }) : t('init.partyHere'));
+  }
+
+  async function party(edit = false) {
+    if (adding) return;
+    adding = true;
+    try {
+      await connectCards();
+      const members = partyOptions(encounter);
+      if (!members.length) return flash(t('init.partyEmpty'));
+      const saved = savedRoster(encounter);
+      if (!edit && saved?.some(id => members.some(m => m.id === id))) return await addMembers(saved);
+      const initial = members.filter(m => saved ? saved.includes(m.id) : m.present || m.portrait).map(m => m.id);
+      roster = {
+        adventure: adventureHere(encounter), root: store.state.vault.root,
+        options: members.map(m => ({ id: m.id, title: m.title,
+          sub: [m.present && t('lib.alreadyAdded'), !m.portrait && t('init.noPortrait')].filter(Boolean).join(' · ') })),
+        initial: initial.length || saved ? initial : members.map(m => m.id),
+      };
+    } finally { adding = false; }
+  }
+
+  async function choose(ids: string[]) {
+    if (!roster || adding) return;
+    const { adventure, root } = roster;
+    roster = undefined;
+    if (adventure !== adventureHere(encounter) || store.state.vault.root !== root) return;
+    adding = true;
+    try {
+      await dispatch('initiative', 'saveRoster', { adventure, ids });
+      if (adventure === adventureHere(encounter) && store.state.vault.root === root) await addMembers(ids);
+    } finally { adding = false; }
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -135,9 +170,17 @@
   {/each}
   <input class="f-num" type="text" inputmode="numeric" placeholder="×1" title={t('init.countHint')} bind:value={form.count} />
   <button class="btn" type="submit" disabled={!form.name.trim()} title={t('init.addHint')}><Plus size={14} /> {t('init.add')}</button>
-  <button class="btn" type="button" title={t('init.partyHint')} onclick={party}><Shield size={14} /> {t('init.party')}</button>
+  <button class="btn" type="button" title={t('init.partyHint')} disabled={adding} onclick={() => party()}><Shield size={14} /> {t('init.party')}</button>
+  {#if savedRoster(encounter)}
+    <button class="icon-btn" type="button" disabled={adding} title={t('init.editParty')} aria-label={t('init.editParty')} onclick={() => party(true)}><UserRoundCog size={16} /></button>
+  {/if}
   {#if status}<span class="status faint">{status}</span>{/if}
 </form>
+
+{#if roster}
+  <ListPicker title={t('init.editParty')} options={roster.options} initial={roster.initial}
+    description={t('init.rosterHelp')} confirm={t('init.saveParty')} onpick={choose} onclose={() => roster = undefined} />
+{/if}
 
 <style>
   .add {

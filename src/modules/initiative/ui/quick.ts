@@ -5,17 +5,19 @@ import { sameRef } from '../../../shared/cards';
 import { inCurrentFamily, systemFor, visibleIn } from '../../../shared/adventures';
 import { systemOf } from '../../../systems';
 import { fromFields } from '../../../systems/tracker';
-import { bestiary, connectCards } from '../../bestiary/ui/cards.svelte';
+import { bestiary } from '../../bestiary/ui/cards.svelte';
 import { addToInitiative } from '../../bestiary/ui/combat';
-import { caption, imageGroups } from '../../portraits/library';
+import { partyCandidates, rosterFor } from '../../bestiary/ui/party';
 
 const MAX = 12;
 
 // Система боя или заготовки (у заготовки — её приключения): какие числа у участников.
-export function systemHere(encounter?: string): string {
+export function adventureHere(encounter?: string) {
   const s = store.state;
-  const adventure = encounter ? (s.initiative.encounters.find((e) => e.id === encounter)?.adventure ?? null) : s.adventures.current;
-  return systemFor(s.adventures, adventure);
+  return encounter ? (s.initiative.encounters.find((e) => e.id === encounter)?.adventure ?? null) : s.adventures.current;
+}
+export function systemHere(encounter?: string): string {
+  return systemFor(store.state.adventures, adventureHere(encounter));
 }
 export const trackerHere = (encounter?: string) => systemOf(systemHere(encounter)).tracker;
 
@@ -54,31 +56,34 @@ export function suggest(query: string): CardSummary[] {
     .map(x => x.card);
 }
 
-// Вся партия текущего приключения, кого ещё нет в бою (или в заготовке): карточки персонажей игроков
-// и портреты из папок партии без карточки. Возвращает, сколько добавлено.
-export async function addParty(encounter?: string): Promise<number> {
-  await connectCards();
-  const app = store.state;
-  const list = () => {
-    const s = store.state.initiative;
-    return encounter ? (s.encounters.find((e) => e.id === encounter)?.combatants ?? []) : s.combatants;
-  };
+export function partyOptions(encounter?: string) {
+  const { initiative } = store.state;
+  const target = encounter ? initiative.encounters.find(e => e.id === encounter) : undefined;
+  if (encounter && !target) return [];
+  const rows = target?.combatants ?? initiative.combatants;
+  return partyCandidates(store.state, adventureHere(encounter)).map(m => ({
+    ...m,
+    present: rows.some(c => m.card ? sameRef(c.card, m.card.ref) : c.portrait === m.portrait),
+  }));
+}
+
+export function savedRoster(encounter?: string) {
+  return rosterFor(store.state, adventureHere(encounter));
+}
+
+export async function addParty(ids: string[], encounter?: string) {
+  const root = store.state.vault.root;
+  const adventure = adventureHere(encounter);
   let added = 0;
-  const cards = bestiary.all.filter(
-    (c) => c.kind === 'character' && c.ref.scope === 'vault' && c.folder !== undefined && visibleIn(app.adventures, c.folder)
-  );
-  for (const c of cards) {
-    if (list().some((x) => sameRef(x.card, c.ref))) continue;
-    await addToInitiative(c, { encounter, side: 'party' });
-    added++;
-  }
-  const tree = app.vault.tree;
-  const portraits = tree ? imageGroups(tree, app.vault.name, 'party', app.adventures).flatMap((g) => g.items.map((f) => f.path)) : [];
-  for (const path of portraits) {
-    if (bestiary.cardFor(path) || list().some((x) => x.portrait === path)) continue;
-    // Числа — как у участника, введённого вручную с пустыми полями (в Fate — обычные дорожки стресса).
-    const numbers = fromFields(trackerHere(encounter).fields, {});
-    await dispatch('initiative', 'add', { c: { ...numbers, name: caption(app.portraits, path), portrait: path, side: 'party' }, encounter });
+  for (const member of partyOptions(encounter)) {
+    if (member.present || !ids.includes(member.id)) continue;
+    if (root !== store.state.vault.root || adventure !== adventureHere(encounter)) break;
+    if (member.card) await addToInitiative(member.card, { encounter, side: 'party' });
+    else {
+      const tracker = trackerHere(encounter);
+      const numbers = fromFields(tracker.fields, {});
+      await dispatch('initiative', 'add', { c: { ...numbers, name: member.title, portrait: member.portrait, side: 'party' }, encounter });
+    }
     added++;
   }
   return added;

@@ -19,6 +19,9 @@
     title,
     options,
     skip = [],
+    initial = [],
+    confirm,
+    description,
     onpick,
     onclose,
   }: {
@@ -26,12 +29,16 @@
     options: PickOption[];
     // Уже добавленное: отмечено и не выбирается.
     skip?: string[];
+    initial?: string[];
+    confirm?: string;
+    description?: string;
     onpick: (ids: string[]) => void;
     onclose: () => void;
   } = $props();
 
   let search = $state('');
-  let chosen = $state<string[]>([]);
+  const defaults = () => [...initial];
+  let chosen = $state<string[]>(defaults());
   const fold = (s: string) => s.normalize('NFC').toLowerCase().replace(/ё/g, 'е');
   const visible = $derived(
     options.filter((o) => !search.trim() || fold(`${o.title} ${o.sub ?? ''}`).includes(fold(search.trim()))).slice(0, 400)
@@ -56,6 +63,7 @@
       </label>
       <button class="icon-btn" title={hint(t('app.close'), 'close')} onclick={onclose}><X size={16} /></button>
     </header>
+    {#if description}<div class="faint description">{description}</div>{/if}
     <div class="list">
       {#each visible as o, i (o.id)}
         {#if o.group && o.group !== visible[i - 1]?.group}
@@ -76,12 +84,13 @@
     <footer>
       <span class="faint">{chosen.length ? t('lib.selected', { count: chosen.length }) : t('lib.clickToSelect')}</span>
       <button class="btn" onclick={onclose}>{t('lib.cancel')}</button>
-      <button class="btn primary" disabled={!chosen.length} onclick={() => onpick($state.snapshot(chosen))}>{t('lib.add')}</button>
+      <button class="btn primary" disabled={!chosen.length} onclick={() => onpick($state.snapshot(chosen))}>{confirm ?? t('lib.add')}</button>
     </footer>
   </div>
 </div>
 
 <style>
+  .description { padding: 8px 14px; font-size: 12px; }
   .backdrop {
     position: fixed;
     -webkit-app-region: no-drag;

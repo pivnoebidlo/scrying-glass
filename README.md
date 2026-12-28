@@ -821,8 +821,11 @@ state, its wounds are hidden with the heart button in its row (the general setti
 portrait can be added with the "to initiative" button on the picture's tile.
 
 **Quick add** right in the tracker: start typing a name — cards of the adventure (monsters, NPCs, party), the library
-and the SRD appear; picking one adds the creature with hit points, AC and pictures (×N — several at once). "Party" adds
-the current adventure's heroes who aren't in the combat yet.
+and the SRD appear; picking one adds the creature with hit points, AC and pictures (×N — several at once).
+
+The first time you click **Party**, select the heroes for this adventure. Heroes without portraits are selectable too.
+Later clicks add only missing members. Use the button next to **Party** to change the roster. Removing someone from
+the roster keeps them in the current fight. Maps and Fate point counters also use the saved roster.
 
 Search by the original name or a translation. Both `Goblin` and `Гоблин` find the same creature.
 Click a suggestion or use the arrow keys and Enter to add the bestiary's preferred language version.

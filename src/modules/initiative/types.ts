@@ -81,6 +81,8 @@ export interface Encounter {
 }
 
 export interface InitiativeState {
+  // Vault card IDs and standalone portrait paths selected for each adventure.
+  rosters?: Record<string, string[]>;
   inspiration?: import('./inspiration').InspirationEdit[];
   sheetConditions?: Record<string, string[]>;
   health?: Record<string, import('../../shared/health').Health>;

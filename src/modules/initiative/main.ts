@@ -85,6 +85,9 @@ export default defineModule({
   },
 
   actions: {
+    saveRoster(s, { adventure, ids }: { adventure: string | null; ids: string[] }) {
+      return { ...s, rosters: { ...s.rosters, [adventure ?? '']: [...new Set(ids)] } };
+    },
     setInspiration,
     concentration,
     changeHealth,
