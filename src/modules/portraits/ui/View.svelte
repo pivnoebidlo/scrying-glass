@@ -61,7 +61,7 @@
   const importers = $derived(importersOf(currentSystem(app.adventures)));
   const PartyRest = $derived(systemUi(currentSystem(app.adventures))?.partyRest);
   const Room = $derived(systemUi(currentSystem(app.adventures))?.roomPanel);
-  const accounts = $derived(importers.filter((i) => i.account?.characters));
+  const accounts = $derived(importers.filter((i) => i.account?.characters && !(Room && app.adventures.current && i.id === 'lss')));
   let importMenu = $state<{ x: number; y: number } | null>(null);
   const importItems = $derived<MenuItem[]>([
     { label: t('best.importFile'), icon: FileJson, action: importCharacter },

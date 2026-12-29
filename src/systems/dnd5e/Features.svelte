@@ -99,16 +99,19 @@
   <h4>{t('dnd.room.resources')}</h4>
   {#each remote as row (row.index)}
     {@const resourceId = controls?.ids[row.index]}
+    {@const adjust = resourceId && controls?.actions.includes('resource.current.adjust')}
+    {@const reset = resourceId && controls?.actions.includes('resource.current.reset') && row.max != null}
     <div class="line" data-jump={'resource-' + row.index}>
       <strong>{row.name}</strong>
       <span>{row.current}{row.max == null ? '' : ' / ' + row.max}</span>
-      {#if resourceId && controls?.actions.includes('resource.current.adjust')}
+      {#if editable}<small class="faint">{adjust || reset ? 'LSS' : t('dnd.room.reading')}</small>{/if}
+      {#if resourceId && adjust}
         <button class="btn" aria-label={t('pack.counterSpend', { name: row.name })} disabled={busy || row.current <= 0}
           onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: -1 })}>−</button>
         <button class="btn" aria-label={t('pack.counterRestore', { name: row.name })} disabled={busy || (row.max != null && row.current >= row.max)}
           onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: 1 })}>+</button>
       {/if}
-      {#if resourceId && controls?.actions.includes('resource.current.reset') && row.max != null}
+      {#if resourceId && reset}
         <button class="btn" disabled={busy || row.current === row.max}
           onclick={() => send({ type: 'resource.current.reset', resourceId })}>{t('dnd.room.reset')}</button>
       {/if}

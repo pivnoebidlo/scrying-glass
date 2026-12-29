@@ -13,7 +13,8 @@
   import type { CardImporter } from '../../../systems/importer';
   import { dispatch } from '../../../renderer/lib/store.svelte';
   import { openTab } from '../../../renderer/lib/nav';
-  import { LANGUAGES, SIDE_TITLES, cardAsset, cardImageUrl, langName, sameRef, type Card, type CardRef, type CardSide, type CardSummary } from '../../../shared/cards';
+  import { LANGUAGES, SIDE_TITLES, importId, cardAsset, cardImageUrl, langName, sameRef, type Card, type CardRef, type CardSide, type CardSummary } from '../../../shared/cards';
+  import { linkedId, roomCandidate } from '../../../shared/lssRoom';
   import { currentSystem } from '../../../shared/adventures';
   import { importersOf, systemOf } from '../../../systems';
   import { paperOf, statsView, systemUi } from '../../../systems/ui';
@@ -85,15 +86,13 @@
   // This card's sheet is on the players' screen.
   const sheetShown = $derived(!!summary && app.handouts.current === cardHandout(summary.ref));
   const versions = $derived(ref ? bestiary.versionsOf(ref) : []);
-  const Stats = $derived.by(() => {
-    if (!card) return null;
+  const roomUi = $derived.by(() => {
     const adventure = app.adventures.current;
-    const linked = card.roomCharacter || card.links?.['lss'];
-    const roomSheet = linked && card.kind === 'character' && adventure && summary?.ref.scope === 'vault' &&
-      summary.folder?.startsWith(adventure + '/') && card.system === currentSystem(app.adventures)
-      ? systemUi(card.system)?.roomSheet : undefined;
-    return roomSheet ?? statsView(card.system, card.stats);
+    if (card && summary && adventure && card.kind === 'character' && card.system === summary.system &&
+      roomCandidate(summary, adventure, currentSystem(app.adventures))) return systemUi(card.system);
   });
+  const RoomLink = $derived(roomUi?.roomLink);
+  const Stats = $derived(card ? (linkedId(card) ? roomUi?.roomSheet : undefined) ?? statsView(card.system, card.stats) : null);
   // The buttons the card's system adds, and its paper sheet for Telegram.
   const actions = $derived(summary ? (systemUi(summary.system)?.cardActions?.(summary, card) ?? []) : []);
   const paper = $derived(summary && card ? paperOf(card) : undefined);
@@ -146,7 +145,7 @@
   // «Update from …»: a card linked to the GM's account takes the sheet from there; otherwise — a file or the clipboard.
   function updateFrom(e: MouseEvent, cref: CardRef, imp: CardImporter) {
     const run = (from: 'auto' | 'file' | 'clipboard') => runAction(() => bestiary.updateFromExport(cref, imp.id, imp.short, from));
-    if (imp.account?.characters && card?.links?.[imp.id]) return void run('auto');
+    if (imp.account?.characters && card && importId(card, imp.id)) return void run('auto');
     pmenu = {
       ...menuAt(e),
       items: [
@@ -198,7 +197,7 @@
               >
             {/if}
           {:else}
-            <button class="btn" onclick={() => bestiary.edit(cref, workspace)}><Pencil size={13} /> {t(workspace ? 'portraits.fullEditor' : 'best.edit')}</button>
+            <button class="btn" title={importId(card, 'lss') ? t('dnd.access.edit') : undefined} onclick={() => bestiary.edit(cref, workspace)}><Pencil size={13} /> {t(workspace ? 'portraits.fullEditor' : 'best.edit')}</button>
             {#if expanded}
               <button class="btn" title={t('best.copyHint')} onclick={() => bestiary.copy(cref)}
                 ><Copy size={13} /> {t('best.makeCopy')}</button
@@ -323,7 +322,11 @@
       {/if}
     </header>
 
+    {#if RoomLink}
+      {#key JSON.stringify([app.adventures.current, card.id])}<RoomLink {card} />{/key}
+    {/if}
     {#if card.kind === 'character' && Stats !== systemUi(card.system)?.roomSheet}
+      {#if card.roomDetached}<p class="faint">LSS · {t('dnd.room.detached')} {t('dnd.access.local')}</p>{/if}
       <GmConditions system={card.system} />
     {/if}
     {#if workspace}<Stats {card} />{/if}

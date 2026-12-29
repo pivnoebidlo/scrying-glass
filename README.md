@@ -920,7 +920,7 @@ stay in Scrying Glass until inspiration changes in LSS.
 **D&D death saves.** At zero HP, a party hero gets two rows of marks in the initiative tracker.
 Select the number of successes (✓) or failures (×). Click the last mark again to undo it. Three successes
 show Stable and three failures show Dead. Regaining HP clears the marks. Temporary HP leave them in place.
-With LSS combat sync enabled, the tracker shows the sheet’s counters. GM edits stay in Scrying Glass
+With LSS commands enabled, the tracker shows the sheet’s counters. GM edits stay in Scrying Glass
 until those counters change in LSS.
 
 Below zero shows the damage left over from a single hit after temporary and current HP are spent.
@@ -950,7 +950,7 @@ Modifiers, HP, conditions, spells and resources follow LSS even outside combat. 
 outage the phone marks the last received values as stale. LSS slots are read-only. Pause the link to
 return to local tracking. Inventory, advancement drafts and turn notifications stay in Scrying Glass.
 
-To let a player update LSS, enable combat sync in Characters and open the editable sheet in LSS.
+To let a player update LSS, enable LSS commands in Characters and open the editable sheet in LSS.
 Turn on local access, then check “Allow LSS edits via this link” under their name in Sheets on phones.
 Everyone with that link can directly change HP, temporary HP, conditions, exhaustion and
 resources, including outside combat. Generate a new link first if the old one was shared. Edits are off
@@ -996,24 +996,65 @@ players don't see it. A character can be imported from Long Story Short: export 
 character…" in the Characters tab (it goes to the current adventure's party folder) or "Import from file…" in the "+"
 menu of the Cards tab: the avatar becomes the portrait.
 
-**Live LSS room.** In a D&D 5e adventure, open Characters and choose “Connect LSS”. Approve read access in
-the browser and immediately return to Scrying Glass. Share the invitation code with players. They enter it
+**Long Story Short.** Open Characters in a D&D 5e adventure. The Long Story Short panel offers two choices.
+
+- “Import a copy…” saves a sheet from your account or a link. Use “Import character…” for JSON files and the clipboard.
+- “Connect room” shows live changes during play. The room recognises existing characters by LSS ID in the same adventure and D&D edition.
+
+On a character sheet in the current adventure, choose **Connect LSS** and approve access in your browser.
+For a local card, select an available room character and choose **Link**. Imported sheets match by ID.
+Pausing or unlinking affects only that sheet. Enabling commands applies to the whole room.
+
+**Live LSS room.** In Characters or on a character sheet, choose the room access mode.
+“Read only” is the default. Choose “Read and send commands” to request both permissions at once
+for the whole room. Choose “Connect room” or “Connect LSS” on the sheet. Approve access in the browser
+and return to Scrying Glass. Click “Copy code” and share it with players. They enter it
 under Portrait → Room in their LSS sheet.
 
 Choose “Create party card” or link an existing character card of the same edition in this adventure.
-Imported sheets are matched by LSS ID. Pause or resume sync for individual cards. Use Unlink to remove a
-manual association.
+Pause or resume sync for individual cards. Unlink stops room updates while keeping the card and its import source.
+Importing the same ID again lets you review changes without reconnecting the sheet. Use “Reconnect card” to resume
+live updates. An additional copy created during reimport stays local.
 
 New cards save the available snapshot and a portrait when available. The GM sees live abilities, saves, skills,
 attacks, prepared spells and resources. A paused link, stale snapshot or lost connection shows the saved sheet.
 Editing opens the local version. Changes to ability scores such as Strength stay local.
 Live updates leave the card file, GM notes and inventory untouched.
 
-The initiative tracker uses local HP by default. Choose “Enable combat sync” and grant command access in LSS
+On the GM sheet, **Data sources and permissions** lists the commands available for this character and compares
+core stats with the saved copy. **LSS** marks room values and **SG** marks local or calculated values.
+The sheet falls back to the saved copy if the connection drops.
+
+The LSS account is used for imports, the Grimoire and built-in sheets. Room reading only requires browser approval.
+“Session saved” means a local session exists. Choose “Check sign-in” to verify it with LSS or “Sign in to LSS” if needed.
+
+In read-only mode the initiative tracker uses local HP. You can later choose “Enable LSS commands”
 to use the sheet's HP for a linked party member appearing once in combat.
 
-Under Characters → Long Story Short, “Open linked sheets in the background” applies to the whole party.
-With combat sync enabled, Scrying Glass loads up to two sheets at a time and keeps them open. Commands require
+**Sync overview** shows each character’s connection, access and time since the last current snapshot.
+Click a linked name to open the sheet. The activity log records connection changes and the results of
+commands issued through Scrying Glass. Select **Issues only** to review interruptions, stale data and
+command problems. The GM sees the last 100 events in memory. Disconnecting, switching adventures
+or quitting clears the log.
+
+The room counts linked heroes with current data and shows how many allow HP changes.
+
+Expand **LSS sheet diagnostics** on a linked card to see when the last current snapshot arrived and
+the most recent command result for this character in the activity log. With commands enabled, open,
+show, hide, reload or close the embedded sheet. Reload and close are disabled while a command is pending.
+Reloading the sheet never repeats a command.
+
+Open “Sheet diagnostics” to manage windows and check memory usage. The **Background sheets** menu saves your choice without disconnecting the room.
+
+- **Whole party** opens linked sheets with commands enabled, loading two at a time.
+- **Smart** opens a sheet when you visit the character card, open its combat panel or send a command.
+  You can request damage or healing directly in the tracker. Scrying Glass waits up to 20 seconds for permission.
+  Other controls appear when LSS grants access. A lost connection cancels a waiting command.
+  Automatically opened hidden sheets close after five idle minutes. Visible and manually opened windows
+  stay open. Pending commands suspend the timer.
+- **Manual** lets you choose which sheets to open.
+
+Commands require
 sign-in and edit access. “HP editing available” means LSS allows damage or healing.
 
 - Pause stops sync for a card and releases the window if no other link uses it. Resume queues the sheet
@@ -1030,7 +1071,9 @@ unless you enter an amount first. You can also type `-7` or `+7` and press Enter
 Leaving the field does not apply the change. After each confirmed action, LSS sends the updated HP
 back to the tracker. Turn order stays local.
 
-Click the HP value with the arrow in a linked row to replace temporary HP (0 clears them) or manage resources.
+Click the HP value with the arrow to open the character’s combat panel. It lists available LSS commands
+for damage, healing, temporary HP (0 clears them), conditions, exhaustion and resources.
+In read-only mode, click **LSS** below local HP to inspect room values without sending changes.
 Under Conditions, click the list icon with a plus sign to add an effect. A linked hero uses LSS, while an unlinked or paused
 hero uses Scrying Glass. Local conditions return when you pause the link or disconnect. A temporary connection
 loss disables editing. Use − and + to change LSS exhaustion. A lock marks a condition held by another effect.
@@ -1039,8 +1082,7 @@ Connections are local to the adventure path and require a system keyring. Moving
 require reconnecting. Disconnect removes the local session. Revoke access in the room settings on the LSS website.
 The account used for imports and the Grimoire is separate.
 
-Signed in to your LSS account (Settings → Integrations), you don't need the file at all: "From Long Story Short…" under
-"Import character…" in the Characters tab or in the "+" menu of the Cards tab lists your characters — tick them and import them into the current adventure's party
+Signed in to your LSS account (Settings → Integrations), you don't need the file at all: “Import a copy…” in the Long Story Short panel on the Characters tab or “From Long Story Short…” in the "+" menu of the Cards tab lists your characters — tick them and import them into the current adventure's party
 folder. A player's character comes by a link to its sheet pasted in the same window: the player opens access to it by
 link or gives it to your account in LSS (by your LSS ID) and sends you the link. Characters of a system come only
 into adventures of that system: an LSS character won't go into a Pathfinder or "The Nineties" adventure.

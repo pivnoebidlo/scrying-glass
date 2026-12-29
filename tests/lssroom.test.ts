@@ -1,3 +1,4 @@
+import { RoomActivity } from '../src/main/lssActivity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -111,4 +112,147 @@ describe('LSS Character API', () => {
     reopened.select(profile,'B');
     expect(reopened.view.status).toBe('idle');
   });
+});
+
+it('records command results in the GM session only and resets the journal on disconnect', async () => {
+  profile = mkdtempSync(join(tmpdir(), 'sg-room-'));
+  const room = new LssRoom(() => {});
+  const hero = { characterId:'c1', freshness:'current', actions:['health.damage'], snapshot:{ hp:{current:12,max:15} } };
+  const token = { access_token:'secret1', refresh_token:'refresh1', expires_in:900, room_id:'R', room_code:'invite', scope:'room:read room:command' };
+  const stream = () => new Response(new ReadableStream({ start(c) {
+    for (const [kind, data] of [['roster', roster], ['character', hero]])
+      c.enqueue(new TextEncoder().encode('event: '+kind+'\ndata: '+JSON.stringify(data)+'\n\n'));
+  }}));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(stream())
+    .mockResolvedValueOnce(new Response(null, { status: 403 })));
+  room.select(profile, 'A');
+  room.act('connect');
+  room.receive(back+'code=test&state='+new URL(open.mock.calls.at(-1)![0]).searchParams.get('state'));
+  await vi.waitFor(() => expect(room.view.members[0]?.current).toBe(12));
+  room.act('enableHealth');
+  const at = room.activity.roster[0]?.received;
+  expect(at).toEqual(expect.any(Number));
+  expect(await room.health('c1', -3, () => true)).toBe('rejected');
+  expect(room.activity.events[0]).toMatchObject({ kind: 'command', name: 'Мира', command: -3, result: 'rejected' });
+  expect(room.activity.roster[0]?.received).toBe(at);
+  expect(room.view.activity).toBeUndefined();
+  expect(JSON.stringify(room.activity)).not.toContain('secret');
+  room.act('disconnect');
+  expect(room.activity).toEqual({ events: [], roster: [] });
+});
+
+it('keeps the last current snapshot time through reconnects and records transitions once', () => {
+  const log = new RoomActivity();
+  const hero = { id: 'm', name: 'Мира', freshness: 'current' as const };
+  log.update([hero], undefined, 1);
+  log.status('live', 2);
+  expect(log.view.roster[0]?.received).toBeUndefined();
+  log.update([hero], 'm', 3);
+  log.update([hero], undefined, 4);
+  log.status('retry', 5);
+  log.status('retry', 6);
+  log.status('connecting', 7);
+  log.update([{ ...hero, freshness: 'missing' }], undefined, 8);
+  log.status('live', 9);
+  log.update([{ ...hero, freshness: 'stale' }], 'm', 10);
+  log.update([{ ...hero, freshness: 'stale' }], 'm', 11);
+  expect(log.view.roster[0]?.received).toBe(3);
+  log.update([hero], 'm', 12);
+  expect(log.view.roster[0]?.received).toBe(12);
+  log.update([], undefined, 13);
+  log.update([hero], undefined, 14);
+  expect(log.view.events.map(e => e.kind)).toEqual(['joined','left','fresh','stale','restored','interrupted','online']);
+  for (let i = 0; i < 105; i++) log.command(hero, 1, 'saved', i);
+  expect(log.view.events).toHaveLength(100);
+  expect(log.view.events.at(-1)?.at).toBe(5);
+});
+
+it('records the resource name without retaining identifiers or unrelated input fields', () => {
+  const log = new RoomActivity();
+  const [hero] = updateRoster(updateRoster([], 'roster', roster), 'character', {
+    characterId:'c1', freshness:'current', snapshot:{ resources:[{ id:'hidden-id', name:'Удача', current:2 }] },
+  });
+  const action = { type:'resource.current.adjust' as const, resourceId:'hidden-id', delta:-1 as const, privateData:'ignore' };
+  log.command(hero!, action, 'unknown', 123);
+  expect(log.view.events[0]).toEqual({
+    kind:'command', member:'c1', at:123, name:'Мира', result:'unknown',
+    command:{ type:'resource.current.adjust', resource:'Удача', delta:-1 },
+  });
+});
+
+it.each([
+  ['connect', 'room:read room:command', false, false],
+  ['connectCommands', 'room:read room:command', true, false],
+  ['connectCommands', 'room:read', false, true],
+] as const)('requests the selected room mode via %s and respects the returned scope %s', async (action, scope, write, commandError) => {
+  profile = mkdtempSync(join(tmpdir(), 'sg-room-'));
+  const room = new LssRoom(() => {});
+  const token = { access_token:'a', refresh_token:'b', expires_in:900, room_id:'R', room_code:'invite', scope };
+  const stream = new Response(new ReadableStream({ start(c) {
+    c.enqueue(new TextEncoder().encode('event: roster\ndata: '+JSON.stringify(roster)+'\n\n'));
+  }}));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(stream));
+  room.select(profile, 'A');
+  open.mockClear();
+  room.act(action);
+  const params = new URL(open.mock.calls[0]![0]).searchParams;
+  expect(params.get('scope')).toBe(action === 'connect' ? 'room:read' : 'room:read room:command');
+  room.act('connectCommands');
+  expect(open).toHaveBeenCalledOnce();
+  room.receive(back+'code=test&state='+params.get('state'));
+  await vi.waitFor(() => expect(room.view.status).toBe('live'));
+  expect(room.view).toMatchObject({ write, commandError });
+  room.act('disconnect');
+});
+
+it('waits for the exact LSS permission, rejects duplicate input and posts a cold command once', async () => {
+  profile = mkdtempSync(join(tmpdir(), 'sg-room-'));
+  let push!: (actions: string[]) => void;
+  let wake!: (success: boolean) => void;
+  let permitted!: () => boolean;
+  const room = new LssRoom(() => {}, undefined, (_id, check) => {
+    permitted = check;
+    return new Promise(resolve => { wake = resolve; });
+  });
+  const stream = new Response(new ReadableStream({ start(c) {
+    const emit = (kind: string, value: unknown) =>
+      c.enqueue(new TextEncoder().encode('event: '+kind+'\ndata: '+JSON.stringify(value)+'\n\n'));
+    emit('roster', roster);
+    push = actions => emit('character', { characterId:'c1', freshness:'current', actions, snapshot:{hp:{current:12,max:15}} });
+    push([]);
+  }}));
+  const token = { access_token:'a', refresh_token:'b', expires_in:900, room_id:'R', room_code:'invite', scope:'room:read room:command' };
+  const request = vi.fn().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(stream)
+    .mockImplementation(async (_url, init) => {
+      const { requestId, action } = JSON.parse(init.body);
+      expect(action).toEqual({ type:'health.damage', amount:3 });
+      return Response.json({requestId, characterId:'c1', phase:'unchanged'});
+    });
+  vi.stubGlobal('fetch',request);
+  room.select(profile,'A');
+  room.act('connectCommands');
+  room.receive(back+'code=test&state='+new URL(open.mock.calls.at(-1)![0]).searchParams.get('state'));
+  await vi.waitFor(() => expect(room.view.members[0]?.current).toBe(12));
+  const hit = room.health('c1', -3, () => true);
+  expect(room.view.pending).toEqual(['c1']);
+  expect(await room.health('c1', -3, () => true)).toBe('unavailable');
+  push(['health.heal']);
+  await vi.waitFor(() => expect(room.view.members[0]?.heal).toBe(true));
+  expect(permitted()).toBe(false);
+  expect(request).toHaveBeenCalledTimes(2);
+  push(['health.damage']);
+  await vi.waitFor(() => expect(permitted()).toBe(true));
+  wake(true);
+  expect(await hit).toBe('unchanged');
+  expect(room.view.pending).toEqual([]);
+  let linked = true;
+  const stale = room.health('c1', -3, () => linked);
+  linked = false;
+  wake(true);
+  expect(await stale).toBe('unavailable');
+  const timeout = room.health('c1', -3, () => true);
+  wake(false);
+  expect(await timeout).toBe('unavailable');
+  expect(request).toHaveBeenCalledTimes(3);
+  room.act('disconnect');
 });

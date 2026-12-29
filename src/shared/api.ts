@@ -130,7 +130,7 @@ export interface Api {
   clearImporterTable(importer: string): Promise<void>;
   // The GM's account in the importer's service (null — the importer has none): who is signed in; sign in on the
   // service's page (resolves when its window is closed); sign out; the whole table from the account.
-  importerAccount(importer: string): Promise<AccountStatus | null>;
+  importerAccount(importer: string, localOnly?: boolean): Promise<AccountStatus | null>;
   signInImporter(importer: string): Promise<AccountStatus | null>;
   signOutImporter(importer: string): Promise<void>;
   fetchImporterTable(importer: string): Promise<{ before: number; total: number; errors: string[] } | null>;

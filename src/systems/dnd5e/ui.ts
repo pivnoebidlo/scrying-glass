@@ -13,6 +13,7 @@ import ImportUpdate from './ImportUpdate.svelte';
 import ConcentrationCheck from './ConcentrationCheck.svelte';
 import RoomConditions from './RoomConditions.svelte';
 import RoomTracker from './RoomTracker.svelte';
+import RoomLink from './RoomLink.svelte';
 import RoomSheet from './RoomSheet.svelte';
 import Rest from './Rest.svelte';
 import RoomPanel from './RoomPanel.svelte';
@@ -91,6 +92,7 @@ export const dnd5eUi: SystemUi = {
   concentrationCheck: ConcentrationCheck,
   partyRest: Rest,
   roomPanel: RoomPanel,
+  roomLink: RoomLink,
   roomSheet: RoomSheet as StatsView,
   paper: (card) => (isCharacter(card.stats) ? (PaperSheet as PaperView) : undefined),
   // The core's fantasy generators, shown as D&D's own.

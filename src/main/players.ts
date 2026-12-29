@@ -318,7 +318,7 @@ function usesRoom(link: Link, card: Card) {
 }
 
 function phoneSheet(link: Link, card: Card) {
-  if (link.scope !== 'vault' || (!card.roomCharacter && !card.links?.['lss'])) return;
+  if (link.scope !== 'vault' || !linkedId(card)) return;
   const adv = deps.state().adventures;
   return phones.sheet(card, folderOf(link), adv.current, currentSystem(adv));
 }

@@ -45,7 +45,7 @@
   disabled={busy || (member && member.details?.inspiration == null && !stats)} onclick={toggle}>
   <Star size={sheet ? 20 : 17} fill={active ? 'currentColor' : 'none'} />
   {#if sheet}<span>{t('dnd.inspiration')}</span>{/if}
-  {#if sheet && member && (member.localInspiration || member.details?.inspiration == null)}<small>{t('dnd.room.sgOnly')}</small>{/if}
+  {#if sheet && member}<small>{member.localInspiration || member.details?.inspiration == null ? t('dnd.room.sgOnly') : t('dnd.access.inspiration')}</small>{/if}
 </button>
 {#if failed}<small role="alert">{t('dnd.sh.failed')}</small>{/if}
 

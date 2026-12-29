@@ -27,30 +27,40 @@ export async function accountToken(id: string, acc: ImporterAccount): Promise<st
 }
 
 // GET with the token; a non-JSON answer or an error status — an exception (`account:<status>`).
-export async function accountFetch(token: string, url: string): Promise<unknown> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+export async function accountFetch(token: string, url: string, signal?: AbortSignal): Promise<unknown> {
+  const res = await fetch(url, { signal, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
   if (!res.ok) throw new Error(`account:${res.status}`);
   return res.json();
 }
 
-export async function accountStatus(id: string, acc: ImporterAccount): Promise<AccountStatus> {
+export async function accountStatus(id: string, acc: ImporterAccount, localOnly = false): Promise<AccountStatus> {
   const token = await accountToken(id, acc);
   if (!token) return { signedIn: false };
   const until = expiry(token);
   let name: string | null = null;
-  if (acc.user) {
+  let verified = false;
+  if (acc.user && !localOnly) {
     try {
-      name = acc.user.name(await accountFetch(token, acc.user.url));
+      name = acc.user.name(await accountFetch(token, acc.user.url, AbortSignal.timeout(10000)));
+      verified = true;
     } catch (e) {
       // The service no longer takes the token — signed out there.
       if (e instanceof Error && e.message === 'account:401') return { signedIn: false };
     }
   }
-  return { signedIn: true, name, ...(until ? { until } : {}) };
+  return { signedIn: true, verified, name, ...(until ? { until } : {}) };
 }
+
+const signingIn = new Map<string, { win: BrowserWindow; done: Promise<void> }>();
 
 // The sign-in window: the service's page; it closes itself once the token appears. Resolves when it is closed.
 export function signIn(id: string, acc: ImporterAccount, title: string): Promise<void> {
+  const existing = signingIn.get(id);
+  if (existing && !existing.win.isDestroyed()) {
+    if (existing.win.isMinimized()) existing.win.restore();
+    existing.win.focus();
+    return existing.done;
+  }
   const ses = sessionOf(id);
   const parent = getControlWindow() ?? undefined;
   const win = new BrowserWindow({
@@ -63,18 +73,26 @@ export function signIn(id: string, acc: ImporterAccount, title: string): Promise
   });
   // Sign-in through other sites (popups) stays in the same session.
   win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { parent: win, webPreferences: { session: ses, sandbox: true } } }));
+  // Unrelated cookie changes must not close a re-login with an old rejected token.
+  const previous = accountToken(id, acc).catch(() => null);
   const check = async () => {
-    if (!win.isDestroyed() && (await accountToken(id, acc))) win.close();
+    const token = await accountToken(id, acc);
+    if (token && token !== await previous && !win.isDestroyed()) win.close();
   };
-  const onChanged = () => void check();
+  const onChanged = () => void check().catch(() => {});
   ses.cookies.on('changed', onChanged);
-  void win.loadURL(acc.login);
-  return new Promise((resolve) =>
+  const done = new Promise<void>((resolve) =>
     win.on('closed', () => {
+      if (signingIn.get(id)?.win === win) signingIn.delete(id);
       ses.cookies.off('changed', onChanged);
       resolve();
     })
   );
+  signingIn.set(id, { win, done });
+  void win.loadURL(acc.login).catch(err => {
+    if (err?.code !== 'ERR_ABORTED' && !win.isDestroyed()) win.close();
+  });
+  return done;
 }
 
 export async function signOut(id: string) {

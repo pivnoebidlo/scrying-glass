@@ -1,6 +1,6 @@
-import type { RoomMember, RoomView, HealthResult } from '../../shared/lssRoom';
+import { lssConditions, type RoomMember, type RoomView, type HealthResult } from '../../shared/lssRoom';
 import { initWallet } from './wallet';
-import { blankCharacter, type Dnd5eCharacter } from './character';
+import { blankCharacter, characterInitiative, type Dnd5eCharacter } from './character';
 import { ABILITIES, SKILL_ABILITY } from './stats';
 
 // A receipt and its new snapshot can arrive in either order. During that gap
@@ -47,7 +47,8 @@ export function conditionNotice(room: RoomView | undefined, row: string, editabl
 // The saved card is a fallback. The GM and phone views overlay newer snapshots without modifying it.
 export function roomStats(member: RoomMember, base: Dnd5eCharacter = blankCharacter()): Dnd5eCharacter {
   const d = member.details;
-  if (!d || member.freshness !== 'current') return base;
+  if (member.freshness !== 'current') return base;
+  if (!d) return { ...base, ac: member.ac ?? base.ac, hpMax: member.max ?? base.hpMax };
   const stats = { ...base, abilities: { ...base.abilities }, skills: { ...base.skills } };
   for (const a of ABILITIES) stats.abilities[a] = d.scores[a] ?? base.abilities[a];
   for (const [id, skill] of Object.entries(d.skills)) {
@@ -78,4 +79,80 @@ export function roomStats(member: RoomMember, base: Dnd5eCharacter = blankCharac
     };
   }
   return initWallet(member, stats);
+}
+
+export function sheetResourceId(id?: string) {
+  return id?.trim() && id.length <= 128 ? id : undefined;
+}
+
+// Only describe actions actually offered by the GM sheet. A room grant alone
+// says nothing about a particular character or a locked condition.
+export function sheetAccess(room: RoomView | undefined, member: RoomMember | undefined, paused = false) {
+  const live = !paused && room?.status === 'live' && member?.freshness === 'current' ? member : undefined;
+  const waiting = !paused && (!room || (room.status !== 'idle' &&
+    (room.status !== 'live' || (!!member && member.freshness !== 'current'))));
+  const writable = !!(room?.write && live);
+  const actions = writable ? live?.actions ?? [] : [];
+  const details = live?.details;
+  const conditions = details?.conditions;
+  const hp = writable && live?.current != null && live.max != null;
+  const commands = {
+    damage: hp && !!live?.damage,
+    heal: hp && !!live?.heal,
+    temp: actions.includes('hp.temp.set'),
+    add: actions.includes('condition.add') && !!conditions && conditions.length < lssConditions.length,
+    remove: actions.includes('condition.remove') && !!conditions?.some(c => !c.locked),
+    exhaustion: actions.includes('exhaustion.adjust') && details?.exhaustion != null,
+    adjust: actions.includes('resource.current.adjust') && !!details?.resources.some(r => sheetResourceId(r.id)),
+    reset: actions.includes('resource.current.reset') && !!details?.resources.some(r => sheetResourceId(r.id) && r.max != null),
+  };
+  const allowed = (Object.keys(commands) as (keyof typeof commands)[]).filter(key => commands[key]);
+  return { live, waiting, writable, commands, allowed, busy: !!(live && room?.pending?.includes(live.id)) };
+}
+
+// Compare only values actually supplied by the room. A local fallback or
+// a calculated bonus is not an authoritative value from the remote sheet.
+export function sheetComparison(base: Dnd5eCharacter, member: RoomMember) {
+  const d = member.details;
+  return [
+    ...ABILITIES.map(key => ({ key, local: base.abilities[key], remote: d?.scores[key] })),
+    { key: 'ac' as const, local: base.ac, remote: member.ac },
+    { key: 'hpMax' as const, local: base.hpMax, remote: member.max },
+    { key: 'speed' as const, local: base.speed, remote: d?.speed },
+    { key: 'initiative' as const, local: characterInitiative(base), remote: d?.initiative },
+  ].filter(row => row.remote != null);
+}
+
+// A condition-only link allows inspection while the row's HP remains local.
+// Commands always require the unique writable combat target checked by main.
+export function trackerPanel(room: RoomView | undefined, row: string) {
+  const target = room?.targets?.[row];
+  const id = target ?? room?.conditionTargets?.[row];
+  if (!id || !room) return;
+  const member = room.members.find(m => m.id === id);
+  if (!member) return;
+  const { live, commands, writable, allowed } = sheetAccess(room, member);
+  const write = !!target && writable;
+  return {
+    current: !!live,
+    allowed: write ? allowed : [],
+    member: {
+      ...member,
+      damage: write && commands.damage,
+      heal: write && commands.heal,
+      actions: write ? member.actions : [],
+      details: member.details && { ...member.details,
+        resources: member.details.resources.map(r => ({ ...r, id: sheetResourceId(r.id) })),
+      },
+    },
+  };
+}
+
+// A cold window is not a permission grant. Only expose the intent to adjust
+// HP; main waits for LSS to authorize the direction before it can send.
+export function coldSheet(room: RoomView | undefined, member: RoomMember | undefined) {
+  if (room?.autoSheet !== 'smart' || room.status !== 'live' || !room.write || !member ||
+      !room.onDemand?.includes(member.id) || member.damage || member.heal) return false;
+  const page = room.sheetWindows?.find(p => p.id === member.id);
+  return !page || ['queued', 'loading', 'starting'].includes(page.phase);
 }

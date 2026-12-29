@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { readDetails } from '../src/main/lssSnapshot';
 import { blankCharacter } from '../src/systems/dnd5e/character';
-import { roomStats } from '../src/systems/dnd5e/lssRoom';
+import { roomStats, sheetAccess, sheetComparison } from '../src/systems/dnd5e/lssRoom';
 import { lssImporter } from '../src/systems/dnd5e/importer';
-import type { RoomMember } from '../src/shared/lssRoom';
-import { getCard, listCards, saveCard, setCardsVault } from '../src/main/cards';
+import { importId } from '../src/shared/cards';
+import { linkedId, roomChoices, type RoomMember } from '../src/shared/lssRoom';
+import { getCard, listCards, saveCard, setCardsVault, importCards, updateFromExport } from '../src/main/cards';
 import { roomCard } from '../src/main/lssCards';
 
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, BrowserWindow: { getAllWindows: () => [] } }));
@@ -123,4 +124,124 @@ it('does not replace existing savings or an explicit zero on first link', async 
   expect(differences({ ...agreed, coins: { gp: 5 } }, { gp: 8 })).toEqual([]);
   expect(initWallet(linked, agreed)).toBe(agreed);
   expect(reportedCoins({ cp: -1, gp: 3.5, sp: 0, invalid: 8 })).toEqual({ sp: 0 });
+});
+
+const mira = '1234567890abcdef12345678';
+const other = 'abcdef1234567890abcdef12';
+function exportFile(id: string, name = 'Мира', edition = '2024') {
+  const file = join(root, id + '.json');
+  writeFileSync(file, JSON.stringify({
+    jsonType: 'character', _id: id, edition, data: JSON.stringify({ name: { value: name } }),
+  }));
+  return file;
+}
+const loadParty = (file: string, game = adventure) =>
+  importCards([file], 'vault', game + '/party', false, system, game);
+
+it('limits LSS matches to the target campaign and edition, even for identical names', async () => {
+  const file = exportFile(mira);
+  expect((await loadParty(file, 'Game 2')).count).toBe(1);
+  expect((await loadParty(file)).count).toBe(1);
+  const own = listCards().find(c => c.folder === folder)!;
+  const again = await loadParty(exportFile(mira, 'Мира II'));
+  expect(again.matches.map(m => m.ref)).toEqual([own.ref]);
+  expect((await loadParty(exportFile(other))).count).toBe(1);
+  expect((await loadParty(exportFile(mira, 'Мира', '2014'))).count).toBe(1);
+  expect(() => updateFromExport(own.ref, exportFile(other), 'lss')).toThrow(/LSS/);
+  expect(getCard(own.ref)?.links?.['lss']).toBe(mira);
+});
+
+it('matches a manual link in another folder of this adventure and protects it against an unrelated export', async () => {
+  const ref = local(adventure + '/monsters');
+  const ctx = () => ({ ...context(), member: { ...member, id: mira } });
+  await roomCard({ adventure, member: mira, card: ref.id, action: 'link' }, ctx);
+  expect(importId(getCard(ref)!, 'lss')).toBe(mira);
+  expect((await loadParty(exportFile(mira))).matches.map(m => m.ref)).toEqual([ref]);
+  expect(() => updateFromExport(ref, exportFile(other), 'lss')).toThrow(/LSS/);
+  expect(getCard(ref)?.notes).toBe('GM');
+});
+
+it('detaches an imported sheet without losing its source and reconnects only by explicit request', async () => {
+  const file = exportFile(mira);
+  await loadParty(file);
+  const ref = listCards().find(c => c.folder === folder)!.ref;
+  const act = (action: 'link' | 'unlink' | 'create' | 'pause', id = mira) =>
+    roomCard({ adventure, member: id, card: ref.id, action }, () => ({ ...context(), member: { ...member, id } }));
+  expect(await act('pause')).toEqual(ref);
+  expect(await act('unlink')).toEqual(ref);
+  expect(linkedId(listCards().find(c => c.folder === folder)!)).toBeUndefined();
+  expect(importId(getCard(ref)!, 'lss')).toBe(mira);
+  expect((await loadParty(file)).matches[0]?.ref).toEqual(ref);
+  updateFromExport(ref, file, 'lss');
+  expect(linkedId(getCard(ref)!)).toBeUndefined();
+  expect(await act('create')).toBeNull();
+  expect(await act('link', other)).toBeNull();
+  expect(await act('link')).toEqual(ref);
+  expect(linkedId(getCard(ref)!)).toBe(mira);
+  expect(getCard(ref)?.roomPaused).toBeUndefined();
+});
+
+it('matches a repeated sheet in a batch and keeps an explicit second copy out of the room', async () => {
+  const file = exportFile(mira);
+  const batch = await importCards([file, file], 'vault', folder, false, system, adventure);
+  expect(batch.count).toBe(1);
+  expect(batch.matches).toHaveLength(1);
+  const original = batch.matches[0]!.ref;
+  await importCards([file], 'vault', folder, true, system, adventure);
+  const party = listCards().filter(c => c.folder === folder);
+  expect(party).toHaveLength(2);
+  expect(party.filter(c => linkedId(c) === mira).map(c => c.ref)).toEqual([original]);
+  expect((await loadParty(file)).matches[0]?.ref).toEqual(original);
+});
+
+it('limits GM sheet commands to usable grants for this character', () => {
+  const hero: RoomMember = {
+    ...member, damage: false, heal: true,
+    actions: ['hp.temp.set', 'condition.add', 'condition.remove', 'exhaustion.adjust',
+      'resource.current.adjust', 'resource.current.reset'],
+    details: { ...member.details!, exhaustion: 0, conditions: [{ id: 'prone', locked: true }],
+      resources: [{ id: ' ', name: 'Fire', current: 1, max: 2 }, { id: 'r', name: 'Luck', current: 0 }] },
+  };
+  const room = { status: 'live' as const, members: [hero], write: true };
+  expect(sheetAccess(room, hero).commands).toEqual({
+    damage: false, heal: true, temp: true, add: true, remove: false, exhaustion: true, adjust: true, reset: false,
+  });
+  expect(sheetAccess({ ...room, pending: [hero.id] }, hero).busy).toBe(true);
+  const reading = sheetAccess({ ...room, write: false }, hero);
+  expect(reading.live).toBe(hero);
+  expect(Object.values(reading.commands).some(Boolean)).toBe(false);
+});
+
+it('locks the sheet during reconnect or refresh and distinguishes an intentional pause', () => {
+  const room = { status: 'live' as const, members: [member], write: true };
+  for (const access of [sheetAccess(undefined, undefined), sheetAccess({ ...room, status: 'retry' }, member),
+    sheetAccess(room, { ...member, freshness: 'stale' }), sheetAccess(room, { ...member, freshness: 'missing' })]) {
+    expect(access).toMatchObject({ live: undefined, writable: false, waiting: true });
+  }
+  expect(sheetAccess(room, member, true)).toMatchObject({ live: undefined, writable: false, waiting: false });
+});
+
+it('compares only supplied stats, preserving zero and the local copy even with partial data', () => {
+  const base = blankCharacter();
+  const original = structuredClone(base);
+  const hero = { ...member, details: { ...member.details!, initiative: 0, speed: base.speed } };
+  const rows = sheetComparison(base, hero);
+  expect(rows.map(row => row.key)).toEqual(['dex', 'ac', 'hpMax', 'speed', 'initiative']);
+  expect(rows.find(row => row.key === 'initiative')?.remote).toBe(0);
+  expect(roomStats({ ...member, details: undefined }, base)).toMatchObject({ ac: 15, hpMax: 23 });
+  expect(base).toEqual(original);
+});
+
+it('offers only free room identities for this sheet even when names match', async () => {
+  const card = getCard(local())!;
+  const reserved = local();
+  const room = { adventure, status: 'live' as const, members: [member, { ...member, id: 'other' }] };
+  expect(roomChoices(card, room, listCards())).toEqual(room.members);
+  expect(roomChoices(card, { ...room, status: 'retry' }, listCards())).toEqual([]);
+  await roomCard({ ...request, action: 'link', card: reserved.id }, context);
+  await roomCard({ ...request, action: 'pause', card: reserved.id }, context);
+  expect(roomChoices(card, room, listCards())).toEqual([room.members[1]]);
+  expect(roomChoices(getCard(reserved)!, room, listCards())).toEqual([]);
+  expect(roomChoices({ ...card, roomDetached: true, links: { lss: member.id } }, room, listCards())).toEqual([]);
+  expect(roomChoices({ ...card, roomDetached: true, links: { lss: 'other' } }, room, listCards())).toEqual([room.members[1]]);
 });

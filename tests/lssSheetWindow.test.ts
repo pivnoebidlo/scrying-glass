@@ -177,3 +177,94 @@ it('does not reload an editable sheet when another character needs sign-in', asy
   expect(windows[0]?.loadURL).toHaveBeenCalledOnce();
   expect(windows[1]?.loadURL).toHaveBeenCalledTimes(2);
 });
+
+it('protects the active sheet while a command is pending without blocking visibility controls', async () => {
+  sync([a]);
+  await Promise.resolve();
+  const waiting = { ...room, pending: [a] };
+  sync([a], waiting);
+  expect(sheets.act(owner, waiting, a, 'reload')).toBe(false);
+  expect(sheets.act(owner, waiting, a, 'close')).toBe(false);
+  expect(sheets.act(owner, waiting, a, 'show')).toBe(true);
+  expect(status(a)?.hidden).toBe(false);
+  expect(sheets.act(owner, waiting, a, 'hide')).toBe(true);
+  expect(windows[0]?.loadURL).toHaveBeenCalledOnce();
+  sync([a]);
+  expect(sheets.act(owner, room, a, 'close')).toBe(true);
+  expect(status(a)).toBeUndefined();
+});
+
+it('opens smart sheets on demand, waits for the grant and never idles a pending or visible window', async () => {
+  vi.useFakeTimers();
+  const smart = (view = room) => sheets.sync(view, owner, new Set([a,b]), 'smart');
+  smart();
+  expect(windows).toHaveLength(0);
+  let granted = false;
+  const waiting = sheets.prepare(a, () => granted);
+  smart({ ...room, pending: [a] });
+  await Promise.resolve();
+  expect(windows).toHaveLength(1);
+  expect(status(a)?.hidden).toBe(true);
+  expect(await sheets.prepare(a, () => true)).toBe(false);
+  granted = true;
+  smart({ ...room, pending: [a] });
+  expect(await waiting).toBe(true);
+  vi.advanceTimersByTime(310000);
+  expect(status(a)).toBeDefined();
+  smart();
+  vi.advanceTimersByTime(299999);
+  expect(status(a)).toBeDefined();
+  vi.advanceTimersByTime(1);
+  expect(status(a)).toBeUndefined();
+  expect(sheets.act(owner,room,a,'prepare')).toBe(true);
+  await Promise.resolve();
+  sheets.act(owner,room,a,'show');
+  vi.advanceTimersByTime(310000);
+  expect(status(a)?.hidden).toBe(false);
+  sheets.act(owner,room,a,'hide');
+  vi.advanceTimersByTime(300000);
+  expect(status(a)).toBeUndefined();
+  expect(sheets.act(owner,room,b,'open')).toBe(true);
+  sheets.act(owner,room,b,'hide');
+  vi.advanceTimersByTime(310000);
+  expect(status(b)).toBeDefined();
+});
+
+it('cancels smart waits after timeout, link loss, reconnect and explicit close', async () => {
+  vi.useFakeTimers();
+  const smart = () => sheets.sync(room, owner, new Set([a,b]), 'smart');
+  smart();
+  const denied = sheets.prepare(a, () => false);
+  await Promise.resolve();
+  vi.advanceTimersByTime(20000);
+  expect(await denied).toBe(false);
+  const waiting = sheets.prepare(a, () => false);
+  sheets.sync(room, owner, new Set([b]), 'smart');
+  expect(await waiting).toBe(false);
+  expect(sheets.prepare(a, () => true)).toBeUndefined();
+  smart();
+  const pending = sheets.prepare(b, () => false);
+  sheets.sync({...room,status:'retry',members:[]}, owner, new Set([b]), 'smart');
+  expect(await pending).toBe(false);
+  smart();
+  sheets.act(owner,room,b,'close');
+  expect(sheets.prepare(b, () => true)).toBeUndefined();
+  expect(sheets.onDemand).not.toContain(b);
+  expect(status(b)).toBeUndefined();
+});
+
+it('queues smart requests in pairs, keeping the manual mode and explicit windows intact', async () => {
+  const ids = new Set([a,b,c]);
+  sync([...ids]);
+  await Promise.resolve();
+  sheets.sync(room,owner,ids,'smart');
+  expect(sheets.status).toEqual([]);
+  const waits = [...ids].map(id => sheets.prepare(id, () => true));
+  expect(status(c)?.phase).toBe('queued');
+  sheets.sync({...room,pending:[a,b,c]},owner,ids,'smart');
+  expect(await Promise.all(waits)).toEqual([true,true,true]);
+  sync([...ids],room,false);
+  expect(sheets.status).toEqual([]);
+  expect(sheets.prepare(a, () => true)).toBeUndefined();
+  expect(sheets.act(owner,room,a,'prepare')).toBe(false);
+});

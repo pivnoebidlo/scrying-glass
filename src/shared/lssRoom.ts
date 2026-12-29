@@ -31,14 +31,18 @@ export interface RoomMember {
   heal?: boolean;
 }
 
-export type SheetWindowAction = 'open' | 'hide' | 'show' | 'reload' | 'close';
+// Preserve the previously saved true (all) and false (manual) settings.
+export type SheetMode = boolean | 'smart';
+export type SheetWindowAction = 'prepare' | 'open' | 'hide' | 'show' | 'reload' | 'close';
 export interface SheetWindowStatus {
   id: string;
   hidden: boolean;
   phase: 'queued' | 'loading' | 'starting' | 'loaded' | 'retry' | 'failed';
 }
 export interface RoomView {
-  autoSheet?: boolean;
+  activity?: RoomActivityView;
+  autoSheet?: SheetMode;
+  onDemand?: string[];
   sheetWindows?: SheetWindowStatus[];
   adventure?: string;
   code?: string;
@@ -55,7 +59,7 @@ export function usesRoomConditions(room: RoomView | undefined, id: string | unde
   return !!(id && room && room.status !== 'idle' && (room.status !== 'live' || room.members.some(m => m.id === id)));
 }
 
-export type RoomAction = 'autoSheetOn' | 'autoSheetOff' | 'connect' | 'disconnect' | 'cancel' | 'enableHealth' | 'disableHealth';
+export type RoomAction = 'autoSheetSmart' | 'autoSheetOn' | 'autoSheetOff' | 'connect' | 'connectCommands' | 'disconnect' | 'cancel' | 'enableHealth' | 'disableHealth';
 export type HealthResult = 'saved' | 'unchanged' | 'delayed' | 'limited' | 'unknown' | 'rejected' | 'unavailable';
 
 export interface RoomDetails {
@@ -91,6 +95,33 @@ export interface RoomCardAction {
 }
 
 import type { Card, CardSummary } from './cards';
-export const linkedId = (card: Pick<Card, 'links' | 'roomCharacter'>) => card.roomCharacter || card.links?.['lss'];
+export const linkedId = (card: Pick<Card, 'links' | 'roomCharacter' | 'roomDetached'>) =>
+  card.roomDetached ? undefined : card.roomCharacter || card.links?.['lss'];
+
+export const canLinkMember = (card: Pick<Card, 'links' | 'roomCharacter' | 'roomDetached'>, id: string) =>
+  !linkedId(card) && (!card.links?.['lss'] || card.links['lss'] === id);
 export const roomCandidate = (c: CardSummary, adventure: string, system: string) =>
   c.kind === 'character' && c.system === system && c.ref.scope === 'vault' && !!c.folder?.startsWith(adventure + '/');
+
+// A detached import keeps its original identity. Local sheets can choose any
+// unclaimed member, but a paused link still reserves that member.
+export function roomChoices(card: Card, room: RoomView, cards: CardSummary[]) {
+  const adventure = room.adventure;
+  if (!adventure || room.status !== 'live' || linkedId(card)) return [];
+  const taken = new Set(cards.filter(c => roomCandidate(c, adventure, card.system)).map(linkedId));
+  return room.members.filter(m => canLinkMember(card, m.id) && !taken.has(m.id));
+}
+
+// Control window only. No raw API responses or sheet contents in the log.
+export type LoggedCommand = number | Exclude<SheetAction, ResourceCommand>
+  | { type: 'resource.current.adjust'; resource: string; delta: -1 | 1 }
+  | { type: 'resource.current.reset'; resource: string };
+export type RoomEvent = { at: number } & (
+  | { kind: 'online' | 'interrupted' | 'restored' }
+  | { kind: 'joined' | 'left' | 'stale' | 'fresh'; name: string }
+  | { kind: 'command'; member: string; name: string; command: LoggedCommand; result: HealthResult }
+);
+export interface RoomActivityView {
+  roster: { id: string; name: string; received?: number }[];
+  events: RoomEvent[];
+}

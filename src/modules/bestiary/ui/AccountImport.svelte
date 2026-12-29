@@ -7,7 +7,7 @@
   import { Link, LogIn, RefreshCw, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { PLUGINS } from '../../../systems/plugins';
-  import type { AccountCharacter } from '../../../systems/importer';
+  import type { AccountCharacter, AccountStatus } from '../../../systems/importer';
   import { bestiary, ipcError } from './cards.svelte';
 
   let { importer }: { importer: string } = $props();
@@ -25,10 +25,11 @@
   let link = $state('');
   let result = $state('');
 
-  async function load() {
+  let signingIn = $state(false);
+  async function load(account?: AccountStatus | null) {
     loading = true;
     error = '';
-    signedIn = (await window.api.importerAccount(importer))?.signedIn ?? false;
+    signedIn = (account ?? await window.api.importerAccount(importer))?.signedIn ?? false;
     if (signedIn) {
       const r = await window.api.accountCharacters(importer);
       rows = r.rows;
@@ -39,8 +40,11 @@
   onMount(load);
 
   async function signIn() {
-    await window.api.signInImporter(importer);
-    await load();
+    if (signingIn) return;
+    signingIn = true;
+    try { await load(await window.api.signInImporter(importer)); }
+    catch (e) { error = ipcError(e); }
+    finally { signingIn = false; }
   }
 
   const chosen = $derived(rows.filter((r) => picked[r.id]).map((r) => r.id));
@@ -65,15 +69,17 @@
     <header>
       <h3>{t('best.acc.title', { source: title })}</h3>
       {#if signedIn}
-        <button class="icon-btn" title={t('best.acc.reload')} disabled={loading || busy} onclick={load}><RefreshCw size={15} /></button>
+        <button class="icon-btn" title={t('best.acc.reload')} disabled={loading || busy} onclick={() => load()}><RefreshCw size={15} /></button>
       {/if}
       <button class="icon-btn" title={hint(t('lib.cancel'), 'close')} onclick={close}><X size={16} /></button>
     </header>
 
     <div class="body">
+      {#if importer === 'lss'}<p class="faint small">{t('dnd.room.importHint')}</p>{/if}
       {#if signedIn === false}
         <p class="faint">{t('best.acc.signedOut', { source: title })}</p>
-        <button class="btn" onclick={signIn}><LogIn size={14} /> {t('best.acc.signIn', { source: title })}</button>
+        <button class="btn" disabled={signingIn} onclick={signIn}><LogIn size={14} /> {signingIn ? t('best.lssSigningIn') : t('best.acc.signIn', { source: title })}</button>
+        {#if error}<p class="warn">{error}</p>{/if}
       {:else if signedIn}
         <div class="link">
           <input type="text" bind:value={link} placeholder={imp?.account?.characters?.example ?? ''} disabled={busy}

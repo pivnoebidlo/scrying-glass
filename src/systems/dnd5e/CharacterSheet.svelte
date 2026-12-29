@@ -39,6 +39,9 @@
   const refOf = sheetRef();
   const ref = $derived(refOf?.());
   const base = $derived(localStats ?? c);
+  const remote = $derived(inspirationMember?.details);
+  const sourceLabel = (supplied: boolean, calculated = false) => t(supplied ? 'dnd.access.remote' : calculated ? 'dnd.access.derived' : 'dnd.access.copy');
+  const origin = (supplied: boolean, calculated = false) => inspirationMember ? ' · ' + sourceLabel(supplied, calculated) : '';
   const gm = $derived(!!ref && ref.scope !== 'srd' && !hostOf()?.view && !hostOf()?.player);
   const local = $derived(gm && !live && !waiting);
   const health = $derived(!live && !waiting && !hostOf()?.view && (local || hostOf()?.player)
@@ -205,6 +208,12 @@
   });
 </script>
 
+{#snippet source(supplied: boolean, calculated = false)}
+  {#if inspirationMember}
+    <small class="source" class:remote={supplied} title={sourceLabel(supplied, calculated)}>{supplied ? 'LSS' : 'SG'}</small>
+  {/if}
+{/snippet}
+
 <article class="sheet">
   <p class="meta">
     {[classes, c.race, c.background, c.alignment, c.size ? sizeText({ size: [c.size] } as never, 'ru') : ''].filter(Boolean).join(' · ')}
@@ -213,13 +222,13 @@
   </p>
 
   <div class="vitals" class:compact={inlineHp && !c.inspiration}>
-    <div class="vital">{@render number('ac', c.ac, t('dnd.ac'))}<span class="l">{t('dnd.ac')}</span></div>
+    <div class="vital">{@render number('ac', c.ac, t('dnd.ac'))}<span class="l">{t('dnd.ac')} {@render source(inspirationMember?.ac != null)}</span></div>
     {#if !inlineHp}
-      <div class="vital">{#if local}{@render number('hpMax', c.hpMax, t('dnd.ce.maxHp'))}{:else}<span class="v">{live?.current != null ? live.current + '/' : ''}{c.hpMax}{live?.temp ? ' +' + live.temp : ''}</span>{/if}<span class="l">{t(local ? 'dnd.ce.maxHp' : 'dnd.sh.hp')}{live ? ' · LSS' : ''}{c.hitDie ? ` · ${totalLevel(c)}×${c.hitDie.replace(/^\d+/, '')}` : ''}</span></div>
+      <div class="vital">{#if local}{@render number('hpMax', c.hpMax, t('dnd.ce.maxHp'))}{:else}<span class="v">{#if inspirationMember?.current != null && inspirationMember.max == null}{inspirationMember.current}{:else}{live?.current != null ? live.current + '/' : ''}{c.hpMax}{/if}{live?.temp ? ' +' + live.temp : ''}</span>{/if}<span class="l">{t(local || (inspirationMember && inspirationMember.current == null) ? 'dnd.ce.maxHp' : 'dnd.sh.hp')}{live && !inspirationMember ? ' · LSS' : ''}{@render source(inspirationMember?.max != null || inspirationMember?.current != null)}{c.hitDie ? ` · ${totalLevel(c)}×${c.hitDie.replace(/^\d+/, '')}` : ''}</span></div>
     {/if}
-    <div class="vital"><button class="v roll" title={t('dnd.rollInit', { hint: rollHint() })} onclick={(e) => check(e, t('dnd.initiative'), characterInitiative(c))}>{signed(characterInitiative(c))}</button><span class="l">{t('dnd.sh.initiative')}</span></div>
-    <div class="vital">{@render number('speed', c.speed, t('dnd.sh.speed'))}<span class="l">{t('dnd.sh.speed')}</span></div>
-    <div class="vital"><span class="v">{signed(pb)}</span><span class="l">{t('dnd.sh.pb')}</span></div>
+    <div class="vital"><button class="v roll" title={t('dnd.rollInit', { hint: rollHint() })} onclick={(e) => check(e, t('dnd.initiative'), characterInitiative(c))}>{signed(characterInitiative(c))}</button><span class="l">{t('dnd.sh.initiative')} {@render source(remote?.initiative != null, base.initiative == null)}</span></div>
+    <div class="vital">{@render number('speed', c.speed, t('dnd.sh.speed'))}<span class="l">{t('dnd.sh.speed')} {@render source(remote?.speed != null)}</span></div>
+    <div class="vital"><span class="v">{signed(pb)}</span><span class="l">{t('dnd.sh.pb')} {@render source(false, base.pb == null)}</span></div>
     {#if gm && !waiting && (local || inspirationMember)}
       <Inspiration sheet {ref} {adventure} stats={base} member={inspirationMember} name={card.name} />
     {:else if c.inspiration}<div class="vital insp"><span class="v">★</span><span class="l">{t('dnd.sh.inspiration')}</span></div>{/if}
@@ -251,10 +260,10 @@
   <div class="abilities" data-jump="abilities">
     {#each ABILITIES as a (a)}
       <div class="ability">
-        <span class="abbr">{lb.abilities[a]}</span>
-        <button class="mod roll" title="{t('dnd.check', { ability: lb.abilities[a] })}. {rollHint()}" onclick={(e) => check(e, t('dnd.check', { ability: lb.abilities[a] }), modifier(a))}>{signed(modifier(a))}</button>
+        <span class="abbr">{lb.abilities[a]} {@render source(remote?.scores[a] != null)}</span>
+        <button class="mod roll" title="{t('dnd.check', { ability: lb.abilities[a] })}. {rollHint()}{origin(remote?.modifiers?.[a] != null, true)}" onclick={(e) => check(e, t('dnd.check', { ability: lb.abilities[a] }), modifier(a))}>{signed(modifier(a))}</button>
         {@render number(a, c.abilities[a], lb.abilities[a], true)}
-        <button class="save roll" class:prof={c.saves.includes(a)} title="{t('dnd.saveOf', { ability: lb.abilities[a] })}. {rollHint()}" onclick={(e) => check(e, t('dnd.saveOf', { ability: lb.abilities[a] }), save(a))}>{t('dnd.sh.save', { n: signed(save(a)) })}</button>
+        <button class="save roll" class:prof={c.saves.includes(a)} title="{t('dnd.saveOf', { ability: lb.abilities[a] })}. {rollHint()}{origin(remote?.saves[a] != null, true)}" onclick={(e) => check(e, t('dnd.saveOf', { ability: lb.abilities[a] }), save(a))}>{t('dnd.sh.save', { n: signed(save(a)) })}</button>
       </div>
     {/each}
   </div>
@@ -274,6 +283,7 @@
     {/each}
   </nav>
 
+  {#if inspirationMember && (tab === 'notes' || tab === 'person')}<p class="faint">{t('dnd.access.copy')}</p>{/if}
   {#if tab === 'stats'}
     <div class="cols">
       <ul class="skills">
@@ -282,7 +292,7 @@
             <span class="dot" class:expert={s.level === 2} title={s.level === 2 ? t('dnd.expertise') : s.level ? t('dnd.proficiency') : ''}></span>
             <span class="sname">{s.name}</span>
             <span class="faint ab">{lb.abilities[s.ability]}</span>
-            <button class="sb roll" title="{s.name}. {rollHint()}" onclick={(e) => check(e, s.name, s.bonus)}>{signed(s.bonus)}</button>
+            <button class="sb roll" title="{s.name}. {rollHint()}{origin(remote?.skills[s.key]?.modifier != null, true)}" onclick={(e) => check(e, s.name, s.bonus)}>{signed(s.bonus)}</button>
           </li>
         {/each}
       </ul>
@@ -301,6 +311,7 @@
   {:else if tab === 'combat'}
     {#if c.attacks.length}
       <table class="attacks">
+        {#if inspirationMember}<caption>{t(remote?.attacks ? 'dnd.access.remote' : 'dnd.access.copy')}</caption>{/if}
         <thead><tr><th>{t('dnd.sh.attack')}</th><th>{t('dnd.sh.bonus')}</th><th>{t('dnd.sh.damage')}</th></tr></thead>
         <tbody>
           {#each c.attacks as a, i (i)}
@@ -327,10 +338,11 @@
   {:else if tab === 'spells' && c.spellcasting}
     <div class="vitals small-vitals">
       {#if !live}<div class="vital"><span class="v">{lb.abilities[c.spellcasting.ability]}</span><span class="l">{t('dnd.sh.ability')}</span></div>{/if}
-      <div class="vital"><span class="v">{spellDc}</span><span class="l">{t('dnd.sh.dc')}</span></div>
-      <div class="vital"><button class="v roll" title={t('dnd.spellAttackHint', { hint: rollHint() })} onclick={(e) => check(e, t('dnd.spellAttack'), spellAttack)}>{signed(spellAttack)}</button><span class="l">{t('dnd.sh.atk')}</span></div>
+      <div class="vital"><span class="v">{spellDc}</span><span class="l">{t('dnd.sh.dc')} {@render source(remote?.dc != null, base.spellcasting?.dc == null)}</span></div>
+      <div class="vital"><button class="v roll" title={t('dnd.spellAttackHint', { hint: rollHint() })} onclick={(e) => check(e, t('dnd.spellAttack'), spellAttack)}>{signed(spellAttack)}</button><span class="l">{t('dnd.sh.atk')} {@render source(remote?.spellAttack != null, base.spellcasting?.attack == null)}</span></div>
     </div>
-    {#if live?.details?.spells}<p class="faint">{t('dnd.room.prepared')}</p>{/if}
+    {#if live?.details?.spells}<p class="faint">{t('dnd.room.prepared')}</p>
+    {:else if inspirationMember && base.spellcasting}<p class="faint">{t('dnd.access.localSpells')}</p>{/if}
     {#if phone}
       {#if live?.details?.slots?.length}<p class="faint">{t('dnd.sh.linkedSlots')}</p>{/if}
       {#each phoneLevels as row (row.level)}
@@ -372,7 +384,7 @@
       {/each}
     {:else}
       {#if live?.details?.slots?.length}
-        <p class="faint">{t('dnd.room.marked')}</p>
+        <p class="faint">{t('dnd.room.marked')} {t('dnd.sh.linkedSlots')}</p>
         {#each live.details.slots as slot}
           <div>{slot.pact ? t('dnd.room.pact') + ' · ' : ''}{t('dnd.levelN', { n: slot.level })} · {slot.filled ?? '—'}/{slot.amount}</div>
         {/each}
@@ -402,6 +414,7 @@
       {/each}
     {/if}
   {:else if tab === 'features'}
+    {#if inspirationMember}<p class="faint">{t(resources.length ? 'dnd.access.features' : 'dnd.access.local')}</p>{/if}
     {#key card.id}
       <Features {card} stats={base} editable={gm} {groups} {resources} controls={featureControls} {focus} />
     {/key}
@@ -434,6 +447,9 @@
 {/snippet}
 
 <style>
+  .source { font-size: 10px; color: var(--text-muted); letter-spacing: normal; font-weight: 500; }
+  .source.remote { color: var(--accent); }
+  .attacks caption { text-align: left; color: var(--text-muted); font-size: 12px; }
   .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .quick textarea { width: 100%; }
   .quick input { width: 80px; }

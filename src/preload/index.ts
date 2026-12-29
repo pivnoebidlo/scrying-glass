@@ -53,7 +53,7 @@ const api: Api = {
   importerTable: (importer) => ipcRenderer.invoke('importers:table', importer),
   onImporterTableChanged: (cb) => { ipcRenderer.on('importers:tableChanged', (_e, id: string) => cb(id)); },
   clearImporterTable: (importer) => ipcRenderer.invoke('importers:clearTable', importer),
-  importerAccount: (importer) => ipcRenderer.invoke('importers:account', importer),
+  importerAccount: (importer, localOnly) => ipcRenderer.invoke('importers:account', importer, localOnly),
   signInImporter: (importer) => ipcRenderer.invoke('importers:signIn', importer),
   signOutImporter: (importer) => ipcRenderer.invoke('importers:signOut', importer),
   fetchImporterTable: (importer) => ipcRenderer.invoke('importers:fetchTable', importer),

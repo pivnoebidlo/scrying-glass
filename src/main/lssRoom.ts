@@ -1,3 +1,4 @@
+import { RoomActivity } from './lssActivity';
 import { app, safeStorage, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -43,6 +44,8 @@ async function tokens(params: Record<string, string>, signal: AbortSignal, previ
 }
 
 export class LssRoom {
+  private log = new RoomActivity();
+  get activity() { return this.log.view; }
   view: RoomView = { status: 'idle', members: [] };
   private avatars = new Map<string, string>();
   avatar(id: string) { return this.avatars.get(id); }
@@ -54,10 +57,12 @@ export class LssRoom {
   private inFlight = new Set<string>();
   private commandError = false;
 
-  constructor(private notify: (view: RoomView) => void, private onDamage?: ConfirmedDamage) {}
+  constructor(private notify: (view: RoomView) => void, private onDamage?: ConfirmedDamage,
+    private prepare?: (id: string, permitted: () => boolean) => Promise<boolean> | undefined) {}
 
   private show(status: RoomView['status'], members: RoomView['members'] = []) {
     this.view = { adventure: this.view.adventure, code: this.session?.code, members, status, write: !!this.session?.write, pending: [...this.inFlight], commandError: this.commandError };
+    this.log.status(status);
     this.notify(this.view);
   }
 
@@ -96,6 +101,7 @@ export class LssRoom {
     const key = root && adventure ? createHash('sha256').update(JSON.stringify([root, adventure])).digest('hex') : '';
     if (this.key === key) return;
     this.stop();
+    this.log = new RoomActivity();
     this.key = key;
     this.session = undefined;
     this.view = { adventure: key ? adventure : undefined, status: 'idle', members: [] };
@@ -126,13 +132,24 @@ export class LssRoom {
 
   async health(member: string, amount: CombatCommand, valid: () => boolean, beforeSend?: () => boolean): Promise<HealthResult> {
     const current = () => valid() ? this.view.members.find(m => m.id === member) : undefined;
-    if (!this.session?.write || !this.session.command || this.view.status !== 'live' ||
-        this.inFlight.has(member) || !combatAction(current(), amount)) return 'unavailable';
+    const hero = current();
+    if (!hero || !this.session?.write || !this.session.command || this.view.status !== 'live' ||
+        this.inFlight.has(member)) return 'unavailable';
+    const granted = !!combatAction(hero, amount);
+    // Cold sheets may not yet advertise HP controls. Only queue a numeric
+    // adjustment until its exact grant arrives. All other actions need a grant upfront.
+    if (!granted && !(typeof amount === 'number' && Number.isSafeInteger(amount) && amount !== 0 &&
+        !hero.damage && !hero.heal)) return 'unavailable';
+    const wait = this.prepare?.(member, () => !!combatAction(this.view.members.find(m => m.id === member), amount));
+    if (!granted && !wait) return 'unavailable';
     const signal = this.task.signal;
+    let result: HealthResult = 'unavailable';
     this.inFlight.add(member);
     this.show('live', this.view.members);
     try {
-      return await sendHealth({
+      if (wait && (!await wait || signal.aborted || this.view.status !== 'live' ||
+          !combatAction(current(), amount))) return 'unavailable';
+      result = await sendHealth({
         member, amount, signal, room: this.session.room, current, beforeSend, onDamage: this.onDamage,
         token: async rejected => {
           const session = await this.access(signal, rejected);
@@ -140,13 +157,15 @@ export class LssRoom {
           return session.access;
         },
       });
-    } catch { return 'unavailable'; }
+    } catch { result = 'unavailable'; }
     finally {
       if (!signal.aborted) {
+        this.log.command(hero, amount, result);
         this.inFlight.delete(member);
         this.show(this.view.status, this.view.members);
       }
     }
+    return result;
   }
 
   private restore(fallback: RoomView['status']) {
@@ -165,6 +184,7 @@ export class LssRoom {
       catch { return this.show('storage'); }
       this.show(this.view.status, this.view.members);
     } else if (action === 'disconnect') {
+      this.log = new RoomActivity();
       this.stop();
       try { fs.rmSync(this.file, { force: true }); } catch { return this.show('storage'); }
       this.session = undefined;
@@ -172,12 +192,12 @@ export class LssRoom {
     } else if (action === 'cancel' && this.pending) {
       this.restore('idle');
     } else if (!this.pending && !this.inFlight.size && (
-      (action === 'connect' && !['connecting', 'live', 'retry'].includes(this.view.status)) ||
+      ((action === 'connect' || action === 'connectCommands') && ['idle', 'failed', 'denied', 'storage'].includes(this.view.status)) ||
       (action === 'enableHealth' && this.view.status === 'live'))) {
       if (!secure()) return this.show('storage');
       this.stop();
       const signal = this.task.signal;
-      this.pending = authorize(this.key, this.view.adventure!, this.session?.room, action === 'enableHealth');
+      this.pending = authorize(this.key, this.view.adventure!, this.session?.room, action === 'enableHealth' || action === 'connectCommands');
       this.show('waiting');
       const fail = () => {
         if (!signal.aborted && this.pending) {
@@ -250,6 +270,7 @@ export class LssRoom {
           if (Date.now() - started > 30000) delay = 1000;
           if (event.kind === 'heartbeat') continue;
           const members = updateRoster(this.view.members, event.kind, event.data);
+          this.log.update(members, event.kind === 'character' ? event.data?.characterId : undefined);
           if (event.kind === 'character') {
             const id = event.data?.characterId;
             const avatar = event.data?.snapshot?.avatar;

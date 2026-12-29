@@ -3,7 +3,7 @@ import type { RoomCardAction, RoomMember } from '../shared/lssRoom';
 import type { CardImporter } from '../systems/importer';
 import { getCard, importCardImage, listCards, saveCard, updateSheetStats } from './cards';
 import { safeFileName } from '../shared/vault';
-import { linkedId, roomCandidate } from '../shared/lssRoom';
+import { canLinkMember, linkedId, roomCandidate } from '../shared/lssRoom';
 
 async function portrait(value: string | undefined) {
   if (!value) return;
@@ -67,7 +67,7 @@ export async function roomCard(request: RoomCardAction, context: () => Context |
   const candidates = listCards().filter(c => roomCandidate(c, adventure, system));
   const taken = candidates.some(c => linkedId(c) === id);
   if (action === 'create') {
-    if (taken || !folder || !importer.roomStats || !member?.details || member.freshness !== 'current') return null;
+    if (taken || candidates.some(c => c.links?.['lss'] === id) || !folder || !importer.roomStats || !member?.details || member.freshness !== 'current') return null;
     const name = member.name.trim() || importer.title;
     const card: Card = {
       format: 1, id: '', kind: 'character', system, lang: 'ru', name, side: 'party',
@@ -86,12 +86,14 @@ export async function roomCard(request: RoomCardAction, context: () => Context |
   if (!card) return null;
   const changed = { ...card };
   if (action === 'link') {
-    if (taken || linkedId(card) || !member) return null;
-    changed.roomCharacter = id;
+    if (taken || !canLinkMember(card, id) || !member) return null;
+    if (!card.links?.['lss']) changed.roomCharacter = id;
+    delete changed.roomDetached;
     delete changed.roomPaused;
   } else {
     if (linkedId(card) !== id) return null;
-    if (action === 'unlink' && card.roomCharacter) {
+    if (action === 'unlink') {
+      if (card.links?.['lss']) changed.roomDetached = true;
       delete changed.roomCharacter;
       delete changed.roomPaused;
     } else if (action === 'resume') delete changed.roomPaused;

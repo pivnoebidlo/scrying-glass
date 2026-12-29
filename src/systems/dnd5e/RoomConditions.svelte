@@ -7,7 +7,7 @@
   import { lssConditions, type HealthResult, type SheetAction } from '../../shared/lssRoom';
   import CombatEffects from './CombatEffects.svelte';
   import { conditionEntry } from './conditions';
-  import { conditionNotice } from './lssRoom';
+  import { coldSheet, conditionNotice } from './lssRoom';
   import { room } from './roomStore';
 
   let { c, local, picker }: { c: Combatant; local: Snippet; picker: Snippet } = $props();
@@ -90,7 +90,7 @@
       <button disabled={busy || !adjust || level >= 6} title={t('init.condMore')} onclick={() => send({ type: 'exhaustion.adjust', delta: 1 })}>+</button>
     </span>
   {/if}
-  {#if notice}
+  {#if notice && !(notice === 'reading' && coldSheet($room, member))}
     <small role="status" title={notice === 'locked' ? t('dnd.room.unavailable') : undefined}>
       {notice === 'reading' ? 'LSS · ' : ''}{t(`dnd.room.${notice}`)}
     </small>

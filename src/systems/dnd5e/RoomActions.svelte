@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { sheetAccess } from './lssRoom';
+  import { Lock } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { t } from '../../renderer/lib/i18n.svelte';
   import { peekEntry } from '../../renderer/lib/entry/peek.svelte';
@@ -6,8 +8,11 @@
   import HpAdjust from '../HpAdjust.svelte';
   import { lssConditions, type CombatCommand, type RoomMember, type SheetAction, type HealthResult } from '../../shared/lssRoom';
 
-  let { member, busy, status, send, trigger }: {
+  let { member, busy, status, send, trigger, prepare, allowed = [], updating = false }: {
+    allowed?: ReturnType<typeof sheetAccess>['allowed'];
+    updating?: boolean;
     trigger?: Snippet;
+    prepare?: () => void;
     member: Pick<RoomMember, 'name' | 'actions' | 'temp' | 'current' | 'max' | 'heal' | 'damage'> & {
       details?: Pick<NonNullable<RoomMember['details']>, 'conditions' | 'exhaustion' | 'resources'>;
     };
@@ -15,8 +20,13 @@
     status?: HealthResult | 'pending';
     send: (action: CombatCommand) => Promise<void>;
   } = $props();
-  const phone = $derived(!trigger);
+  const hp = $derived((member.current ?? '—') + '/' + (member.max ?? '—'));
+  let opened = $state(false);
   let dialog = $state<HTMLDialogElement>();
+  function showCondition(name: string) {
+    dialog?.close();
+    peekEntry(conditionEntry(name));
+  }
   function addCondition(input: HTMLSelectElement) {
     const condition = lssConditions.find(id => id === input.value);
     input.value = '';
@@ -34,17 +44,21 @@
 </script>
 
 {#if trigger}
-  <button class="trigger" onclick={() => { temp = undefined; dialog?.showModal(); }} aria-haspopup="dialog"
-    title={t('dnd.room.actions')} aria-label={member.name + ' · ' + t('dnd.room.actions') + ' · ' + member.current + '/' + member.max}>
+  <button class="trigger" onclick={() => { temp = undefined; opened = true; prepare?.(); dialog?.showModal(); }} aria-haspopup="dialog"
+    title={t('dnd.room.actions')} aria-label={member.name + ' · ' + t('dnd.room.actions') + ' · ' + (updating ? t('dnd.room.updating') : hp)}>
     {@render trigger()} <span aria-hidden="true">⌄</span>
   </button>
-  <dialog bind:this={dialog} aria-label={member.name + ' · LSS'}>
+  <dialog bind:this={dialog} onclose={() => opened = false} aria-label={member.name + ' · LSS'}>
     <header>
       <strong>{member.name} · LSS</strong>
       <button class="btn" onclick={() => dialog?.close()}>{t('dnd.room.close')}</button>
     </header>
-    <p>{t('dnd.room.direct')}</p>
-    {@render controls()}
+    {#if updating}
+      <p role="status">{t('dnd.room.updating')}</p>
+    {:else if opened}
+      <p>{allowed.length ? t('dnd.room.direct', { list: allowed.map(key => t(`dnd.access.${key}`)).join(', ') }) : t('dnd.room.reading')}</p>
+      {@render controls()}
+    {/if}
   </dialog>
 {:else}
   <div class="phone">
@@ -54,10 +68,12 @@
 
 {#snippet controls()}
   <fieldset disabled={busy}>
-    {#if phone && (member.damage || member.heal)}
+    {#if trigger || member.damage || member.heal}
       <section>
-        <strong>{t('dnd.room.hp')} · {member.current}/{member.max}{#if member.temp && !can('hp.temp.set')} +{member.temp}{/if}</strong>
-        <HpAdjust name={member.name} integer disabled={busy} damage={!!member.damage} heal={!!member.heal} apply={send} />
+        <strong>{t('dnd.room.hp')} · {hp}{#if member.temp && !can('hp.temp.set')} +{member.temp}{/if}</strong>
+        {#if member.damage || member.heal}
+          <HpAdjust name={member.name} integer disabled={busy} damage={!!member.damage} heal={!!member.heal} apply={send} />
+        {/if}
       </section>
     {/if}
     {#if can('hp.temp.set')}
@@ -66,10 +82,10 @@
           <input type="number" min="0" step="1" bind:value={temp} placeholder="0" />
         </label>
         <button class="btn" disabled={!validTemp || temp === (member.temp ?? 0)} onclick={setTemp}>{t('dnd.room.replace')}</button>
-        {#if !phone}<small>{t('dnd.room.tempHint')}</small>{/if}
+        {#if trigger}<small>{t('dnd.room.tempHint')}</small>{/if}
       </section>
     {/if}
-    {#if phone && details?.conditions && (details.conditions.length || can('condition.add'))}
+    {#if details?.conditions && (details.conditions.length || can('condition.add'))}
       {@const available = lssConditions.filter(id => !details?.conditions?.some(c => c.id === id))}
       <section>
         <strong>{t('dnd.room.conditions')}</strong>
@@ -84,8 +100,8 @@
             {#each details.conditions as item (item.id)}
               {@const name = t(`dnd.cond.${item.id}`)}
               <span class="effect">
-                <button class="info" title={t('init.condHint')} onclick={() => peekEntry(conditionEntry(name))}>{name}</button>
-                {#if item.locked}<span title={t('dnd.room.lockedCondition')}>🔒</span>
+                <button class="info" title={t('init.condHint')} onclick={() => showCondition(name)}>{name}</button>
+                {#if item.locked}<span title={t('dnd.room.lockedCondition')} aria-label={t('dnd.room.lockedCondition')}><Lock size={13} /></span>
                 {:else if can('condition.remove')}
                   <button aria-label={t('init.condOff') + ' · ' + name} onclick={() => send({ type: 'condition.remove', condition: item.id })}>×</button>
                 {/if}
@@ -96,9 +112,9 @@
         {#if details.conditions.some(c => c.locked)}<small>{t('dnd.room.lockHint')}</small>{/if}
       </section>
     {/if}
-    {#if phone && details?.exhaustion != null && (details.exhaustion || can('exhaustion.adjust'))}
+    {#if details?.exhaustion != null && (trigger || details.exhaustion || can('exhaustion.adjust'))}
       <section>
-        <strong><button class="info" onclick={() => peekEntry(conditionEntry(t('dnd.cond.exhaustion')))}>{t('dnd.cond.exhaustion')}</button> · {details.exhaustion}/6</strong>
+        <strong><button class="info" onclick={() => showCondition(t('dnd.cond.exhaustion'))}>{t('dnd.cond.exhaustion')}</button> · {details.exhaustion}/6</strong>
         {#if can('exhaustion.adjust')}
           {#each [-1, 1] as delta}
             <button class="btn" disabled={delta < 0 ? details.exhaustion <= 0 : details.exhaustion >= 6}
@@ -108,26 +124,24 @@
         {/if}
       </section>
     {/if}
-    {#if details?.resources.length && (phone || (details.resources.some(r => r.id) && (can('resource.current.adjust') || can('resource.current.reset'))))}
+    {#if details?.resources.length}
       <section data-jump="resources">
         <strong>{t('dnd.room.resources')}</strong>
         {#each details.resources as r}
-          {#if phone || r.id}
-            {@const resourceId = r.id}
-            <div class="row">
-              <span>{r.name} · {r.current}{r.max == null ? '' : '/' + r.max}</span>
-              {#if resourceId && can('resource.current.adjust')}
-                <button class="btn" aria-label={r.name + ' −1'} disabled={r.current <= 0}
-                  onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: -1 })}>−</button>
-                <button class="btn" aria-label={r.name + ' +1'} disabled={r.max != null && r.current >= r.max}
-                  onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: 1 })}>+</button>
-              {/if}
-              {#if resourceId && can('resource.current.reset') && r.max != null}
-                <button class="btn" disabled={r.current === r.max}
-                  onclick={() => send({ type: 'resource.current.reset', resourceId })}>{t('dnd.room.reset')}</button>
-              {/if}
-            </div>
-          {/if}
+          {@const resourceId = r.id}
+          <div class="row">
+            <span>{r.name} · {r.current}{r.max == null ? '' : '/' + r.max}</span>
+            {#if resourceId && can('resource.current.adjust')}
+              <button class="btn" aria-label={r.name + ' −1'} disabled={r.current <= 0}
+                onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: -1 })}>−</button>
+              <button class="btn" aria-label={r.name + ' +1'} disabled={r.max != null && r.current >= r.max}
+                onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: 1 })}>+</button>
+            {/if}
+            {#if resourceId && can('resource.current.reset') && r.max != null}
+              <button class="btn" disabled={r.current === r.max}
+                onclick={() => send({ type: 'resource.current.reset', resourceId })}>{t('dnd.room.reset')}</button>
+            {/if}
+          </div>
         {/each}
       </section>
     {/if}
@@ -136,13 +150,13 @@
 {/snippet}
 
 <style>
-  .effect { display: inline-flex; align-items: center; border-radius: var(--radius-m); background: var(--accent-soft); }
+  .effect { padding-right: 6px; gap: 4px; display: inline-flex; align-items: center; border-radius: var(--radius-m); background: var(--accent-soft); }
   .effect button, .info { min-height: 42px; min-width: 40px; background: transparent; color: inherit; border: 0; cursor: pointer; font: inherit; }
   .info { text-decoration: underline dotted; text-underline-offset: 3px; }
   .trigger { padding: 4px; background: transparent; color: inherit; border: 0; border-radius: var(--radius-s); font: inherit; cursor: pointer; }
   .trigger:hover, .trigger:focus-visible { background: var(--accent-soft); }
   .trigger span { color: var(--text-muted); }
-  dialog { width: min(510px, 90vw); max-height: 85vh; padding: 0 18px; color: var(--text-normal); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-m); white-space: normal; font-size: 13px; }
+  dialog { text-align: left; width: min(510px, 90vw); max-height: 85vh; padding: 0 18px; color: var(--text-normal); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-m); white-space: normal; font-size: 13px; }
   dialog::backdrop { background: rgb(0 0 0 / 55%); }
   header, section, label, .chips, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
   header, footer { position: sticky; background: var(--bg-secondary); padding: 12px 0; z-index: 1; }
@@ -154,6 +168,7 @@
   label, .row span, section strong { flex: 1; overflow-wrap: anywhere; }
   .row, small, .chips { flex-basis: 100%; }
   input { width: 74px; margin-left: auto; }
+  dialog select { max-width: 100%; }
   section .btn { padding: 5px 9px; }
   .phone { margin-bottom: 12px; }
   .phone section { padding: 6px 0; }

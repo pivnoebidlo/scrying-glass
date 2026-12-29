@@ -86,6 +86,7 @@ export interface SystemUi {
   partyRest?: Component;
   roomPanel?: Component<{ onopen: (ref: CardRef) => void }>;
   roomSheet?: StatsView;
+  roomLink?: StatsView;
 }
 
 export const systemUis: SystemUi[] = [dnd5eUi, pf2eUi];

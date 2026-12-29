@@ -6,7 +6,7 @@ import { linkedId, roomCandidate, usesRoomConditions } from '../shared/lssRoom';
 import { initializeRoomWallets, roomCard } from './lssCards';
 import { LssSheetWindows } from './lssSheetWindow';
 import { LssRoom } from './lssRoom';
-import type { CombatCommand, RoomAction, RoomCardAction, SheetWindowAction } from '../shared/lssRoom';
+import type { CombatCommand, RoomAction, RoomCardAction, SheetMode, SheetWindowAction } from '../shared/lssRoom';
 import { app, BrowserWindow, ipcMain, dialog, nativeImage, nativeTheme, protocol, shell } from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
@@ -31,7 +31,7 @@ import { acceptAdvancement, newAdvancement } from './advancement';
 import type { PortraitsState } from '../modules/portraits/types';
 import { clipboardImage, copyImageFile, freeName, isDir, readJson, writeJsonAtomic } from './files';
 import { scanVault } from './scan';
-import { adventureHidden, roleFolderHere, adventureTheme, COVER_FILE, currentSystem, renameAdventurePaths, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../shared/adventures';
+import { adventureOf, adventureHidden, roleFolderHere, adventureTheme, COVER_FILE, currentSystem, renameAdventurePaths, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../shared/adventures';
 import { defaultSystem, systemOf, importersOf, LEGACY_SYSTEM, setSystemsOff } from '../systems';
 import { PLUGINS } from '../systems/plugins';
 import { loadSystemPacks, ownPackFile, packBooks, savePack, systemPacks } from './syspacks';
@@ -123,7 +123,8 @@ function combatTargets() {
   return { targets: lssRoom.view.write ? links : {}, conditionTargets: conditionTargets(lssRoom.view, links) };
 }
 function controlRoom(combat = combatTargets()) {
-  return { ...withInspiration(lssRoom.view, state.initiative?.inspiration), ...combat, sheetWindows: sheetWindow.status, autoSheet: settings.lssAutoSheet !== false };
+  return { ...withInspiration(lssRoom.view, state.initiative?.inspiration), ...combat, activity: lssRoom.activity,
+    sheetWindows: sheetWindow.status, onDemand: sheetWindow.onDemand, autoSheet: settings.lssAutoSheet ?? true };
 }
 
 // The card catalogue can contain thousands of entries. Reuse its immutable list
@@ -147,7 +148,7 @@ function syncSheetWindow() {
       linkedCache = { cards, adventure: view.adventure, system, ids: linked };
     }
   } else linkedCache = undefined;
-  sheetWindow.sync(view, getControlWindow(), linked, settings.lssAutoSheet !== false);
+  sheetWindow.sync(view, getControlWindow(), linked, settings.lssAutoSheet ?? true);
 }
 function publishRoom(force = false) {
   const combat = combatTargets();
@@ -206,7 +207,7 @@ const lssRoom = new LssRoom(room => {
     saveVault();
     broadcastState();
   });
-});
+}, (id, permitted) => sheetWindow.prepare(id, permitted));
 function receiveLss(url: string) {
   if (!lssRoom.receive(url)) return;
   const win = getControlWindow();
@@ -231,12 +232,13 @@ app.on('before-quit', () => {
 });
 ipcMain.handle('lss:room', (event, action?: RoomAction) => {
   if (event.sender !== getControlWindow()?.webContents) throw new Error('GM only');
-  if (action === 'autoSheetOn' || action === 'autoSheetOff') {
-    const enabled = action === 'autoSheetOn';
-    const next = { ...settings, lssAutoSheet: enabled };
+  if (action === 'autoSheetOn' || action === 'autoSheetOff' || action === 'autoSheetSmart') {
+    if (lssRoom.view.pending?.length) return controlRoom();
+    const enabled: SheetMode = action === 'autoSheetSmart' ? 'smart' : action === 'autoSheetOn';
+    const next: typeof settings = { ...settings, lssAutoSheet: enabled };
     writeJsonAtomic(settingsFile(), next);
     settings = next;
-    sheetWindow.setAutomatic(enabled);
+    sheetWindow.setAutomatic(enabled !== false);
     syncSheetWindow();
     publishRoom(true);
   } else if (action) lssRoom.act(action);
@@ -301,7 +303,7 @@ const stateById = state as Record<string, unknown>;
 
 // ---------- Настройки приложения (не хранилища): какое хранилище открыто, недавние ----------
 interface AppSettings {
-  lssAutoSheet?: boolean;
+  lssAutoSheet?: SheetMode;
   vault: string | null;
   recent: string[];
   // Папка библиотеки карточек (null — в папке данных приложения).
@@ -2408,7 +2410,7 @@ ipcMain.handle('cards:pickImport', async () => {
   return res.canceled ? [] : res.filePaths;
 });
 ipcMain.handle('cards:import', (_event, { files, scope, folder, asNew, system }: { files: string[]; scope: CardScope; folder?: string; asNew?: boolean; system?: string }) =>
-  importCards(files, scope, folder, asNew, system)
+  importCards(files, scope, folder, asNew, system, folder ? adventureOf(state.adventures, folder) : null)
 );
 // Обновление персонажа из экспорта другого сервиса (импортёр системы): выбрать файл и показать изменения, потом
 // обновить карточку.
@@ -2430,9 +2432,9 @@ ipcMain.handle('importers:tableSize', (_event, importer: string) => importerTabl
 ipcMain.handle('importers:table', (_event, importer: string) => importerTableOf(importer));
 ipcMain.handle('importers:clearTable', (_event, importer: string) => clearImporterTable(importer));
 // The GM's account in the importer's service: who is signed in, sign in (the service's page), sign out, the whole table.
-ipcMain.handle('importers:account', async (_event, importer: string) => {
+ipcMain.handle('importers:account', async (_event, importer: string, localOnly = false) => {
   const a = importerAccount(importer);
-  return a ? accountStatus(a.imp.id, a.account) : null;
+  return a ? accountStatus(a.imp.id, a.account, localOnly) : null;
 });
 ipcMain.handle('importers:signIn', async (_event, importer: string) => {
   const a = importerAccount(importer);
@@ -2450,7 +2452,8 @@ ipcMain.handle('importers:signOut', async (_event, importer: string) => {
   if (importerAccount(importer)) await signOut(importer);
 });
 ipcMain.handle('importers:fetchTable', (_event, importer: string) => fetchImporterTable(importer));
-ipcMain.handle('importers:characters', (_event, importer: string) => accountCharacters(importer));
+ipcMain.handle('importers:characters', (_event, importer: string) =>
+  accountCharacters(importer, state.adventures.current, vaultTree ? roleFolderHere(vaultTree, state.adventures, 'party')?.path : undefined));
 ipcMain.handle('importers:clipboard', (_event, system?: string) => clipboardExport(system));
 ipcMain.handle('importers:character', async (_event, { importer, link, fresh }: { importer: string; link: string; fresh?: boolean }) => {
   const file = await accountExport(importer, link, fresh);

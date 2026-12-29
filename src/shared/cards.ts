@@ -73,12 +73,17 @@ export interface Card<S = unknown> {
   // Manual room links and pauses are independent of the import source.
   roomCharacter?: string;
   roomPaused?: boolean;
+  // Opt out of automatic room matching while keeping the source for manual updates.
+  roomDetached?: boolean;
   // Правка встроенной карточки (файл библиотеки): id карточки SRD, которую она заменяет везде (main/cards.ts).
   overrides?: string;
 }
 
+export const importId = (card: Pick<Card, 'links' | 'roomCharacter'>, importer: string) =>
+  card.links?.[importer] || (importer === 'lss' ? card.roomCharacter : undefined);
+
 // Краткое описание карточки для списков и поиска. Считает ядро, чтобы не гонять в окна полные карточки.
-export interface CardSummary extends Pick<Card, 'links' | 'roomCharacter' | 'roomPaused'> {
+export interface CardSummary extends Pick<Card, 'links' | 'roomCharacter' | 'roomPaused' | 'roomDetached'> {
   ref: CardRef;
   kind: CardKind;
   system: string;

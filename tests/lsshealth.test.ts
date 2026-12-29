@@ -1,4 +1,4 @@
-import { conditionNotice, trackerHealth } from '../src/systems/dnd5e/lssRoom';
+import { coldSheet, conditionNotice, trackerHealth, trackerPanel } from '../src/systems/dnd5e/lssRoom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { allowedHealth, combatAction, healthTargets, sendHealth, syncHealth } from '../src/main/lssHealth';
 import { authorize, updateRoster } from '../src/main/lssProtocol';
@@ -182,4 +182,43 @@ it('records a confirmed hit at zero even if there were no HP left to subtract', 
   expect(onDamage).toHaveBeenCalledWith(down, down, 5);
   await sendHealth({ ...request, amount: -5, onDamage });
   expect(onDamage).toHaveBeenCalledTimes(1);
+});
+
+it('separates local HP from a read-only room preview and never enables commands by condition link alone', () => {
+  const hero = { ...member, actions: ['hp.temp.set'] };
+  const room = { status: 'live' as const, members: [hero], conditionTargets: { hero: hero.id } };
+  expect(trackerPanel(room, 'other')).toBeUndefined();
+  for (const view of [room, { ...room, write: true }, { ...room, write: false, targets: room.conditionTargets }]) {
+    expect(trackerPanel(view, 'hero')).toMatchObject({
+      current: true, allowed: [], member: { current: 23, heal: false, damage: false, actions: [] },
+    });
+  }
+});
+
+it('keeps combat commands scoped to the current snapshot and individual grants', () => {
+  const hero = { ...member, damage: false, actions: ['hp.temp.set'] };
+  const room = { status: 'live' as const, members: [hero], targets: { hero: hero.id }, write: true };
+  expect(trackerPanel(room, 'hero')).toMatchObject({
+    allowed: ['heal', 'temp'], member: { heal: true, damage: false, actions: ['hp.temp.set'] },
+  });
+  for (const view of [{ ...room, status: 'retry' as const }, { ...room, members: [{ ...hero, freshness: 'stale' as const }] }]) {
+    expect(trackerPanel(view, 'hero')).toMatchObject({
+      current: false, allowed: [], member: { heal: false, damage: false, actions: [] },
+    });
+  }
+  expect(trackerPanel({ ...room, members: [{ ...hero, max: undefined }] }, 'hero')).toMatchObject({
+    allowed: ['temp'], member: { heal: false, actions: ['hp.temp.set'] },
+  });
+});
+
+it('offers on-demand HP only for a sleeping, eligible sheet without claiming permissions', () => {
+  const asleep = { ...member, damage:false, heal:false };
+  const room = { status:'live' as const, write:true, autoSheet:'smart' as const, members:[asleep], onDemand:[member.id], targets:{hero:member.id} };
+  expect(coldSheet(room, asleep)).toBe(true);
+  expect(trackerPanel(room,'hero')?.allowed).toEqual([]);
+  expect(coldSheet({...room, write:false},asleep)).toBe(false);
+  expect(coldSheet({...room, onDemand:[]},asleep)).toBe(false);
+  expect(coldSheet({...room, status:'retry'},asleep)).toBe(false);
+  expect(coldSheet(room,{...asleep,heal:true})).toBe(false);
+  expect(coldSheet({...room, sheetWindows:[{id:member.id, hidden:true, phase:'loaded'}]},asleep)).toBe(false);
 });

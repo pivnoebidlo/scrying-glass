@@ -85,6 +85,7 @@ export interface AccountCharacter {
 
 // The GM's account as the window sees it: who, until when the token lives (ms; none — unknown).
 export interface AccountStatus {
+  verified?: boolean;
   signedIn: boolean;
   name?: string | null;
   until?: number;

@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { app, BrowserWindow } from 'electron';
 import type { Card, CardRef, CardScope, CardSummary, ImportMatch, ImportPreview } from '../shared/cards';
-import { cardAsset, defaultSide, refKey } from '../shared/cards';
+import { cardAsset, defaultSide, importId, refKey } from '../shared/cards';
 import { folderRole, roleFolders, roleNames, type VaultFolder } from '../shared/vault';
 import { inventoryPlugin, hasInventory, importersOf, sheetInventory, systemOf, systems } from '../systems';
 import { changeItems, inventoryAction } from '../shared/inventory';
@@ -341,6 +341,7 @@ function summarize(ref: CardRef, c: Card): CardSummary {
     ...(c.links ? { links: c.links } : {}),
     ...(c.roomCharacter ? { roomCharacter: c.roomCharacter } : {}),
     ...(c.roomPaused ? { roomPaused: true } : {}),
+    ...(c.roomDetached ? { roomDetached: true } : {}),
     system: c.system,
     lang: c.lang,
     name: c.name,
@@ -855,8 +856,12 @@ async function accountOf(id: string) {
   return { imp, chars, token };
 }
 
-// The GM's characters; `card` — there is a card linked to this one already (in any place).
-export async function accountCharacters(id: string): Promise<{ rows: AccountCharacter[]; error?: string }> {
+// The badge and repeated imports use the same adventure boundary.
+function inImportArea(folder: string | undefined, target: string | undefined, adventure: string | null) {
+  return !!folder && (adventure ? folder.startsWith(adventure + '/') : folder === target);
+}
+
+export async function accountCharacters(id: string, adventure: string | null = null, folder?: string): Promise<{ rows: AccountCharacter[]; error?: string }> {
   try {
     const { imp, chars, token } = await accountOf(id);
     let answer: unknown;
@@ -865,7 +870,8 @@ export async function accountCharacters(id: string): Promise<{ rows: AccountChar
     } catch (e) {
       return { rows: [], error: accountError(imp, e) };
     }
-    const linked = new Set([...cards.values()].map((c) => c.links?.[imp.id]).filter(Boolean));
+    const linked = new Set(listCards().filter(c => c.kind === 'character' && c.ref.scope === 'vault' &&
+      inImportArea(c.folder, folder, adventure)).map(c => importId(c, imp.id)).filter(Boolean));
     return {
       rows: chars.rows(answer).map(({ raw, ...row }) => {
         fromList.set(`${imp.id}:${row.id}`, raw);
@@ -935,19 +941,34 @@ function linked(imp: CardImporter, id: string | null, links?: Card['links']): Pi
   return { links: { ...links, [imp.id]: id }, source: { title: imp.title, ...(imp.url ? { url: imp.url(id) } : {}) } };
 }
 
-// Карточка, которую этот экспорт, скорее всего, обновляет: в этом месте — с тем же id в сервисе, а без него —
-// персонаж с тем же именем в той же папке (LSS: id в экспорте нет, его достаём только из адреса аватарки).
-function exportMatch(imp: CardImporter, r: ImportedCard, to: CardScope, dir: string): CardRef | null {
+// Prefer an exact ID in the destination folder, then elsewhere in this adventure.
+// A name is a fallback only inside the destination and never overrides a conflicting LSS ID.
+function exportMatch(imp: CardImporter, r: ImportedCard, to: CardScope, dir: string, adventure: string | null): CardRef | null {
+  let byId: CardRef | null = null;
+  let detached: CardRef | null = null;
+  let byName: CardRef | null = null;
+  const lss = imp.id === 'lss';
+  const target = to === 'vault' && vaultRoot ? toRel(vaultRoot, dir) : undefined;
   for (const [key, c] of cards) {
     if (!key.startsWith(to + ':') || c.kind !== 'character') continue;
-    if (r.linkId && c.links?.[imp.id] === r.linkId) return { scope: to, id: c.id };
-  }
-  for (const [key, c] of cards) {
-    if (!key.startsWith(to + ':') || c.kind !== 'character' || c.name.trim().toLowerCase() !== r.name.trim().toLowerCase()) continue;
     const file = files.get(key);
-    if (file && path.dirname(file) === dir) return { scope: to, id: c.id };
+    if (!file) continue;
+    const sameFolder = path.dirname(file) === dir;
+    if (lss && (c.system !== r.system || (to === 'vault' && !inImportArea(toRel(vaultRoot!, path.dirname(file)), target, adventure)))) continue;
+    const ref = { scope: to, id: c.id };
+    const id = importId(c, imp.id);
+    if (r.linkId && id === r.linkId) {
+      if (lss && c.roomDetached) {
+        detached ??= ref;
+        continue;
+      }
+      if (sameFolder || !lss) return ref;
+      byId ??= ref;
+    } else if (sameFolder && !(lss && id && r.linkId) && c.name.trim().toLowerCase() === r.name.trim().toLowerCase()) {
+      byName ??= ref;
+    }
   }
-  return null;
+  return byId ?? detached ?? byName;
 }
 
 // Обновить карточку персонажа из экспорта: лист, имя и система — новые (или то, что мастер выбрал из изменений:
@@ -963,6 +984,10 @@ export function updateFromExport(ref: CardRef, file: string, importer: string, m
   const out = files.get(key);
   const root = scopeRoot(ref.scope);
   if (!old || !out || !root || ref.scope === 'srd') return null;
+  if (imp.id === 'lss' && r.linkId &&
+      [old.roomCharacter, old.links?.['lss']].some(id => id && id !== r.linkId)) {
+    throw new Error(t('core.lssMismatch'));
+  }
   let stats = r.stats;
   if (imp.keepStats?.length && old.system === r.system && old.stats && typeof old.stats === 'object' && stats && typeof stats === 'object') {
     const local = old.stats as Record<string, unknown>;
@@ -980,7 +1005,7 @@ export function updateFromExport(ref: CardRef, file: string, importer: string, m
 }
 
 // Персонаж из экспорта — новая карточка. Аватар из сервиса становится её портретом.
-async function importCharacter(imp: CardImporter, r: ImportedCard, to: CardScope, dir: string, imgDir: { abs: string; rel: string }) {
+async function importCharacter(imp: CardImporter, r: ImportedCard, to: CardScope, dir: string, imgDir: { abs: string; rel: string }, detached: boolean) {
   const portraits: string[] = [];
   if (r.avatarUrl) {
     try {
@@ -1000,11 +1025,13 @@ async function importCharacter(imp: CardImporter, r: ImportedCard, to: CardScope
     format: 1, id, kind: 'character', system: r.system, lang: r.lang ?? 'ru', name: r.name, side: 'party', portraits, tags: [], notes: '',
     stats: r.stats,
     ...linked(imp, r.linkId),
+    ...(detached ? { roomDetached: true } : {}),
   };
   fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, fileName(dir, r.name));
   writeJsonAtomic(out, card);
   remember(to, out);
+  files.set(refKey({ scope: to, id }), out);
   cards.set(refKey({ scope: to, id }), card);
 }
 
@@ -1019,7 +1046,8 @@ export async function importCards(
   folder?: string,
   asNew = false,
   // The adventure's system: an export of another system's importer is not taken (see wrongSystem).
-  system?: string
+  system?: string,
+  adventure: string | null = null
 ): Promise<{ count: number; errors: string[]; matches: ImportMatch[]; refs: CardRef[] }> {
   const dir = targetDir(to, folder);
   const imgDir = imagesDir(to, folder);
@@ -1042,10 +1070,13 @@ export async function importCards(
         }
         await topUp(imp, raw);
         const r = imp.read(raw, importerTable(imp));
-        const ref = asNew ? null : exportMatch(imp, r, to, dir);
-        if (ref) matches.push({ file, ref, importer: imp.id });
+        const ref = exportMatch(imp, r, to, dir, adventure);
+        if (ref && !asNew) matches.push({ file, ref, importer: imp.id });
         else {
-          await importCharacter(imp, r, to, dir, imgDir);
+          // A deliberate second copy must not receive the same live combat commands.
+          const original = ref && cards.get(refKey(ref));
+          const detached = !!(to === 'vault' && imp.id === 'lss' && r.linkId && original && importId(original, imp.id) === r.linkId);
+          await importCharacter(imp, r, to, dir, imgDir, detached);
           count++;
           errors.push(...r.warnings.map((w) => `${t('common.quote', { text: r.name })}: ${w}`));
         }

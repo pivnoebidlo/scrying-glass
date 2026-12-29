@@ -1,6 +1,6 @@
 import { app, BrowserWindow } from 'electron';
 import { sessionOf } from './accounts';
-import type { RoomView, SheetWindowAction, SheetWindowStatus } from '../shared/lssRoom';
+import type { RoomView, SheetMode, SheetWindowAction, SheetWindowStatus } from '../shared/lssRoom';
 
 const site = 'https://longstoryshort.app';
 const allowed = (url: string) => {
@@ -16,11 +16,15 @@ interface Sheet {
   win?: BrowserWindow;
   phase: SheetWindowStatus['phase'];
   timer?: Timer;
+  idle?: Timer;
+  wake?: (cancel?: boolean) => void;
   attempt: number;
   loadedAt?: number;
   generation: number;
 }
 
+const idleMs = 5 * 60_000;
+const prepareMs = 20_000;
 const parallelLoads = 2;
 const retryDelays = [2000, 6000, 18000];
 
@@ -29,6 +33,7 @@ const retryDelays = [2000, 6000, 18000];
 export class LssSheetWindows {
   private sheets = new Map<string, Sheet>();
   private dismissed = new Set<string>();
+  private mode: SheetMode = true;
   private signedOut = false;
   private owner?: BrowserWindow;
   private room?: RoomView;
@@ -64,7 +69,7 @@ export class LssSheetWindows {
     return Math.round(kib / 1024);
   }
 
-  sync(room: RoomView, owner: BrowserWindow | null, linked: ReadonlySet<string>, automatic: boolean) {
+  sync(room: RoomView, owner: BrowserWindow | null, linked: ReadonlySet<string>, automatic: SheetMode) {
     const old = this.room;
     if (!room.write || !room.code || !room.adventure || !owner || owner.isDestroyed() ||
         !['live', 'retry', 'connecting'].includes(room.status)) {
@@ -76,17 +81,23 @@ export class LssSheetWindows {
       this.owner = owner;
       owner.once('closed', this.stop);
     }
+    const modeChanged = this.mode !== automatic;
+    this.mode = automatic;
     this.room = room;
     this.linked = new Set(linked);
     const members = new Map(room.members.map(m => [m.id, m]));
     for (const id of this.dismissed) if (!linked.has(id)) this.dismissed.delete(id);
     for (const sheet of this.sheets.values()) {
       const m = members.get(sheet.id);
-      if ((sheet.automatic && !automatic) || (sheet.linked && !linked.has(sheet.id)) || (!m && room.status === 'live')) {
+      if (modeChanged || room.status !== 'live') sheet.wake?.(true);
+      const sleepOnSwitch = modeChanged && automatic === 'smart' && sheet.automatic && !sheet.win?.isVisible() && !room.pending?.includes(sheet.id);
+      if (sleepOnSwitch || (sheet.automatic && automatic === false) || (sheet.linked && !linked.has(sheet.id)) || (!m && room.status === 'live')) {
         this.remove(sheet);
         continue;
       }
       sheet.linked = linked.has(sheet.id);
+      if (modeChanged || old?.pending?.includes(sheet.id) !== room.pending?.includes(sheet.id)) this.touch(sheet);
+      sheet.wake?.();
       if (room.status !== 'live') continue;
       if (sheet.phase === 'starting' && m?.freshness === 'current' && (m.damage || m.heal)) {
         this.ready(sheet);
@@ -95,7 +106,7 @@ export class LssSheetWindows {
       }
     }
     if (room.status !== 'live') return;
-    if (automatic && !this.signedOut) {
+    if (automatic === true && !this.signedOut) {
       for (const id of linked) {
         if (members.has(id) && !this.dismissed.has(id) && !this.sheets.has(id) && /^[a-f0-9]{24}$/i.test(id))
           this.add(id, true);
@@ -104,14 +115,66 @@ export class LssSheetWindows {
     this.pump();
   }
 
+  private touch(sheet: Sheet) {
+    clearTimeout(sheet.idle);
+    if (this.mode !== 'smart' || !sheet.automatic || sheet.win?.isVisible() ||
+        this.room?.pending?.includes(sheet.id)) return;
+    sheet.idle = setTimeout(() => {
+      if (this.sheets.get(sheet.id) !== sheet || sheet.win?.isVisible() ||
+          this.room?.pending?.includes(sheet.id) || sheet.wake) return;
+      this.remove(sheet);
+      this.pump();
+    }, idleMs);
+  }
+
+  get onDemand() {
+    if (this.mode !== 'smart' || this.room?.status !== 'live') return [];
+    return this.room.members.map(m => m.id).filter(id => this.linked.has(id) && /^[a-f0-9]{24}$/i.test(id) &&
+      (this.sheets.has(id) || (!this.signedOut && !this.dismissed.has(id))));
+  }
+
+  private demand(id: string) {
+    if (!this.onDemand.includes(id)) return;
+    const sheet = this.sheets.get(id) ?? this.add(id, true);
+    this.touch(sheet);
+    return sheet;
+  }
+
+  // The caller owns the command and its single-flight lock. Never retain or
+  // replay it here. A loaded page is insufficient without a current LSS grant.
+  prepare(id: string, permitted: () => boolean): Promise<boolean> | undefined {
+    if (this.mode !== 'smart') return;
+    const sheet = this.demand(id);
+    if (!sheet) return;
+    if (sheet.wake) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => {
+      const timeout = setTimeout(() => check(true), prepareMs);
+      const check = (cancel = false) => {
+        if (sheet.wake !== check) return;
+        const loaded = sheet.phase === 'starting' || sheet.phase === 'loaded';
+        const ready = !cancel && loaded && permitted();
+        if (!cancel && !ready && sheet.phase !== 'failed') return;
+        clearTimeout(timeout);
+        sheet.wake = undefined;
+        resolve(ready);
+      };
+      sheet.wake = check;
+      this.pump();
+      check();
+    });
+  }
+
   private add(id: string, automatic: boolean) {
     const sheet: Sheet = { id, automatic, linked: this.linked.has(id), phase: 'queued', attempt: 0, generation: 0 };
     this.sheets.set(id, sheet);
+    this.touch(sheet);
     this.notify();
     return sheet;
   }
 
   private remove(sheet: Sheet) {
+    sheet.wake?.(true);
+    clearTimeout(sheet.idle);
     this.sheets.delete(sheet.id);
     clearTimeout(sheet.timer);
     if (sheet.win && !sheet.win.isDestroyed()) sheet.win.destroy();
@@ -138,6 +201,7 @@ export class LssSheetWindows {
 
   signedIn() {
     this.signedOut = false;
+    this.notify();
     for (const sheet of this.sheets.values()) {
       const member = this.room?.members.find(m => m.id === sheet.id);
       if (sheet.win && !sheet.win.isVisible() && !this.room?.pending?.includes(sheet.id) &&
@@ -149,6 +213,11 @@ export class LssSheetWindows {
   act(owner: BrowserWindow, room: RoomView, id: string, action: SheetWindowAction): boolean {
     if (owner !== this.owner || !room.write || room.code !== this.room?.code || room.adventure !== this.room?.adventure ||
         typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) return false;
+    if (action === 'prepare') {
+      if (!this.demand(id)) return false;
+      this.pump();
+      return true;
+    }
     let sheet = this.sheets.get(id);
     if (!sheet) {
       if (action !== 'open' || room.status !== 'live' || !room.members.some(m => m.id === id)) return false;
@@ -157,6 +226,7 @@ export class LssSheetWindows {
     }
     const win = sheet.win;
     if (action === 'close') {
+      if (room.pending?.includes(id)) return false;
       if (win) win.close();
       else { this.dismissed.add(id); this.remove(sheet); }
       return true;
@@ -191,7 +261,7 @@ export class LssSheetWindows {
     contents.on('will-navigate', e => { if (!allowed(e.url)) e.preventDefault(); });
     contents.on('will-redirect', e => { if (e.isMainFrame && !allowed(e.url)) e.preventDefault(); });
     contents.on('render-process-gone', () => this.failed(sheet, sheet.generation));
-    const changed = () => this.notify();
+    const changed = () => { this.touch(sheet); this.notify(); };
     win.on('hide', changed).on('show', changed).on('minimize', changed).on('restore', changed);
     win.once('closed', () => {
       if (this.sheets.get(sheet.id) !== sheet) return;
@@ -217,7 +287,7 @@ export class LssSheetWindows {
     for (const sheet of this.sheets.values()) if (sheet.phase === 'loading') free--;
     for (const sheet of this.sheets.values()) {
       if (free <= 0) break;
-      if (sheet.phase !== 'queued' || this.room.pending?.includes(sheet.id)) continue;
+      if (sheet.phase !== 'queued' || (!sheet.wake && this.room.pending?.includes(sheet.id))) continue;
       free--;
       this.load(sheet, false);
     }
@@ -226,6 +296,7 @@ export class LssSheetWindows {
   private ready(sheet: Sheet) {
     clearTimeout(sheet.timer);
     sheet.phase = 'loaded';
+    sheet.wake?.();
     this.notify();
   }
 
@@ -237,6 +308,7 @@ export class LssSheetWindows {
     sheet.loadedAt = undefined;
     const delay = retryDelays[sheet.attempt++];
     sheet.phase = delay ? 'retry' : 'failed';
+    sheet.wake?.();
     if (delay) sheet.timer = setTimeout(() => {
       sheet.phase = 'queued';
       this.notify();
@@ -263,6 +335,7 @@ export class LssSheetWindows {
         if (m?.freshness === 'current' && (m.damage || m.heal)) this.ready(sheet);
         else {
           sheet.phase = 'starting';
+          sheet.wake?.();
           sheet.timer = setTimeout(() => this.ready(sheet), 12000);
           this.notify();
         }

@@ -2,7 +2,7 @@
 // Фильтры запоминаются между запусками (в окне, не в хранилище).
 import { locale, t } from '../../../renderer/lib/i18n.svelte';
 import type { Card, CardKind, CardRef, CardScope, CardSummary, ImportPreview } from '../../../shared/cards';
-import { defaultSide, imageScope, langName, sameRef } from '../../../shared/cards';
+import { importId, defaultSide, imageScope, langName, sameRef } from '../../../shared/cards';
 import { openTab } from '../../../renderer/lib/nav';
 import { store } from '../../../renderer/lib/store.svelte';
 import { currentSystem, inCurrentFamily, roleFolderHere, visibleIn } from '../../../shared/adventures';
@@ -264,7 +264,7 @@ class Bestiary {
     if (!current) return null;
     let picked;
     try {
-      const linked = current.links?.[importer];
+      const linked = importId(current, importer);
       const viaAccount = from === 'auto' && linked && importersOf(current.system).find((i) => i.id === importer)?.account?.characters && (await window.api.importerAccount(importer))?.signedIn;
       if (viaAccount) picked = await window.api.accountExport(importer, linked, true);
       else if (from === 'clipboard') {
@@ -277,7 +277,9 @@ class Bestiary {
     if (!picked) return null;
     const choice = await this.askImport({ target: $state.snapshot(ref), current, next: picked.preview, import: false });
     if (choice.kind !== 'update') return null;
-    await window.api.updateFromExport($state.snapshot(ref), picked.file, importer, choice.merged);
+    try {
+      if (!await window.api.updateFromExport($state.snapshot(ref), picked.file, importer, choice.merged)) return t('best.readFailed', { error: current.name });
+    } catch (e) { return ipcError(e); }
     return t('best.updatedFrom', { name: choice.merged?.name ?? picked.preview.name, source });
   }
 
@@ -541,8 +543,10 @@ class Bestiary {
       const next = await window.api.readExport(m.file, m.importer);
       const choice: ImportChoice = current ? await this.askImport({ target: m.ref, current, next, import: true }) : { kind: 'new' };
       if (choice.kind === 'update') {
-        await window.api.updateFromExport(m.ref, m.file, m.importer, choice.merged);
-        updated.push(choice.merged?.name ?? next.name);
+        try {
+          if (await window.api.updateFromExport(m.ref, m.file, m.importer, choice.merged)) updated.push(choice.merged?.name ?? next.name);
+          else errors.push(t('best.readFailed', { error: next.name }));
+        } catch (e) { errors.push(ipcError(e)); }
       } else if (choice.kind === 'new') {
         const r = await window.api.importCards([m.file], place.scope, place.folder, true);
         added += r.count;
