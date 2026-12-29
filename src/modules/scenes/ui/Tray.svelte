@@ -110,7 +110,10 @@
         {@const on = isOn(path)}
         <div class="tile" class:on use:sortable={{ group: `tray:${part}`, id: path, ids: tray, disabled: !tray.includes(path), onmove: reorder }} oncontextmenu={(e) => openMenu(e, path)} role="none">
           <button class="pick" title={t('scenes.pickHint', { caption: caption(path), action: on ? t('scenes.removeFromScreen') : t('scenes.showToPlayers') })} onclick={() => toggle(path)}>
-            {#if isNotePath(path) || isSketchPath(path)}
+            {#if kindOf.get(path) === 'video'}
+              <video src={assetUrl(path)} muted preload="metadata"></video>
+              <span class="label">▶ {caption(path)}</span>
+            {:else if isNotePath(path) || isSketchPath(path)}
               <TrayNote {path} />
             {:else if isEntry(path)}
               {@const found = entryAt(path)}
@@ -204,7 +207,7 @@
     border-color: var(--accent);
     opacity: 1;
   }
-  .pick img {
+  .pick img, .pick video {
     display: block;
     width: 100%;
     height: 100%;

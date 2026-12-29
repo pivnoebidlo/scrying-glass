@@ -2,7 +2,13 @@
 import type { Messages } from '../../shared/i18n/core';
 
 export const en = {
-  'scene.trayHint': "Drag pictures here or press “+”.",
+  'video.play': 'Resume video',
+  'video.pause': 'Pause video',
+  'video.restart': 'Play from the beginning',
+  'video.mute': 'Mute video',
+  'video.unmute': 'Unmute video',
+  'video.volume': 'Video volume',
+  'scene.trayHint': "Drag images or videos here or press “+”.",
   'scene.placement': 'Placement',
   'scene.fit': 'Fit',
   'scene.fill': 'Fill',
@@ -13,11 +19,17 @@ export const en = {
     'Hover a picture in Files, Backgrounds or Characters and press the “As background” button. Placement (fit or fill the screen) is switched in the Player screen panel.',
   'scene.all': 'All backgrounds',
   'scene.none': 'There are no background folders in the vault yet.',
-  'scene.anyOther': 'A picture from any other folder can be shown as a background from Files.',
+  'scene.anyOther': 'An image or video from any other folder can be shown as a background from Files.',
 };
 
 export const ru: Messages<typeof en> = {
-  'scene.trayHint': "Перетащите картинки сюда или «+».",
+  'video.play': 'Продолжить видео',
+  'video.pause': 'Приостановить видео',
+  'video.restart': 'Воспроизвести с начала',
+  'video.mute': 'Выключить звук видео',
+  'video.unmute': 'Включить звук видео',
+  'video.volume': 'Громкость видео',
+  'scene.trayHint': "Перетащите картинки или видео сюда или «+».",
   'scene.placement': 'Размещение',
   'scene.fit': 'Вписать',
   'scene.fill': 'Заполнить',
@@ -28,5 +40,5 @@ export const ru: Messages<typeof en> = {
     'Наведите на картинку в «Файлах», «Фонах» или «Персонажах» и нажмите кнопку «Фоном». Размещение (вписать или заполнить экран) переключается в панели «Экран игроков».',
   'scene.all': 'Все фоны',
   'scene.none': 'В хранилище пока нет папок с фонами.',
-  'scene.anyOther': 'Картинку из любой другой папки можно показать фоном через «Файлы».',
+  'scene.anyOther': 'Картинку или видео из любой другой папки можно показать фоном через «Файлы».',
 };

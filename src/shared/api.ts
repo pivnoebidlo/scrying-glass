@@ -207,6 +207,8 @@ export interface Api {
   onCompendiumChanged(cb: () => void): void;
   // Переименовать файл хранилища (картинку, трек): name — без расширения. Ссылки в состоянии и в портретах карточек
   // поправит ядро. Новый путь или null.
+  importMapClip(clip: import('./youtubeMap').MapClip): Promise<import('./youtubeMap').ClipResult>;
+  cancelMapClip(): Promise<void>;
   renameFile(path: string, name: string): Promise<string | null>;
   // Журнал (shared/journal.ts): Markdown-заметки в папках журнала хранилища. Удаление — действие vault/trash.
   readPage(path: string): Promise<string | null>;

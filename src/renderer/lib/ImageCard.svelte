@@ -5,7 +5,7 @@
      (Lightbox). Нижняя часть карточки — на усмотрение того, кто её показывает. -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { vaultUrl, thumb } from '../../shared/vault';
+  import { vaultUrl, thumb, isVideo } from '../../shared/vault';
   import { imageActionsOn } from './registry';
   import { dispatch, store } from './store.svelte';
   import { Maximize2, Trash2 } from '@lucide/svelte';
@@ -24,7 +24,8 @@
   }: { path: string; primary: string; aspect?: string; trash?: boolean; children?: Snippet } = $props();
 
   const app = $derived(store.state);
-  const actions = $derived(imageActionsOn(app.vault.partsOff).filter((a) => a.visible?.(app, path) ?? true));
+  const video = $derived(isVideo(path));
+  const actions = $derived(imageActionsOn(app.vault.partsOff).filter((a) => (!video || a.id === 'background' || a.id === 'map') && (a.visible?.(app, path) ?? true)));
   const main = $derived(actions.find((a) => a.id === primary) ?? actions[0]);
   // Other actions that are on (a portrait in the Backgrounds tab, in combat): a badge.
   const badges = $derived(actions.filter((a) => a !== main && a.active(app, path)));
@@ -36,16 +37,20 @@
   let bar = $state<TileBar>();
   const items = (): MenuItem[] => [
     ...[...actions].sort((a, b) => Number(b === main) - Number(a === main)).map((a) => ({ label: label(a, a.active(app, path)), icon: a.icon as MenuItem['icon'], action: () => a.toggle(app, path) })),
-    { label: t('view.zoomShort'), icon: Maximize2, action: () => pic && viewImage(path, pic) },
+    ...(video ? [] : [{ label: t('view.zoomShort'), icon: Maximize2, action: () => pic && viewImage(path, pic) }]),
     ...(trash ? [{ label: t('action.toTrashLong'), icon: Trash2, danger: true, action: () => dispatch('vault', 'trash', { paths: [path] }) }] : []),
   ];
 </script>
 
 <div class="card" class:on={active} oncontextmenu={(e) => bar?.openMenu(e)} role="none">
   <div class="pic">
-    <button class="thumb" data-view={path} title={t('view.zoom')} bind:this={pic} ondblclick={(e) => viewImage(path, e.currentTarget)}>
-      <img src={thumb(vaultUrl(path), 480)} alt="" loading="lazy" style:aspect-ratio={aspect} />
-    </button>
+    {#if video}
+      <video src={vaultUrl(path)} muted preload="metadata" style:aspect-ratio={aspect}></video>
+    {:else}
+      <button class="thumb" data-view={path} title={t('view.zoom')} bind:this={pic} ondblclick={(e) => viewImage(path, e.currentTarget)}>
+        <img src={thumb(vaultUrl(path), 480)} alt="" loading="lazy" style:aspect-ratio={aspect} />
+      </button>
+    {/if}
 
     <TileBar
       bind:this={bar}
@@ -86,7 +91,7 @@
     overflow: hidden;
     cursor: zoom-in;
   }
-  img {
+  img, video {
     display: block;
     width: 100%;
     object-fit: cover;

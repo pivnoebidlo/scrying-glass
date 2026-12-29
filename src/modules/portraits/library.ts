@@ -1,6 +1,6 @@
 // Библиотека портретов: все папки characters/персонажи хранилища, на любой глубине.
 import { t } from '../../shared/i18n';
-import { allFiles, dirname, roleFolders, type FolderRole, type VaultFile, type VaultFolder } from '../../shared/vault';
+import { allFiles, visualFiles, dirname, roleFolders, type FolderRole, type VaultFile, type VaultFolder } from '../../shared/vault';
 import { NO_ADVENTURE, placeOrder, placeTitle, visibleIn, type AdventuresState } from '../../shared/adventures';
 
 const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
@@ -21,7 +21,7 @@ export function imageGroups(tree: VaultFolder, vaultName: string, role: FolderRo
     .filter((r) => visibleIn(adv, r.folder.path))
     .map((r) => {
       const dir = dirname(r.folder.path);
-      return { key: r.folder.path, title: placeTitle(adv, dir, vaultName), order: placeOrder(adv, dir), items: allFiles(r.folder, 'image') };
+      return { key: r.folder.path, title: placeTitle(adv, dir, vaultName), order: placeOrder(adv, dir), items: role === 'backgrounds' ? visualFiles(r.folder) : allFiles(r.folder, 'image') };
     })
     .sort((a, b) => a.order - b.order || collator.compare(a.title, b.title));
 }

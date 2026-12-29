@@ -1,6 +1,7 @@
 # Сборка под все системы. По тегу v* (git tag v0.9.0 && git push origin v0.9.0) — черновик релиза со всеми
 # файлами: его надо проверить и опубликовать на GitHub. Вручную (Actions → Сборка → Run workflow) — только
 # файлы сборки в артефактах запуска, без релиза.
+# v0.119.0 publishes automatically after verifying all eight packages.
 name: Build
 
 on:
@@ -65,7 +66,24 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      - name: Verify the eight 0.119.0 packages
+        if: github.ref == 'refs/tags/v0.119.0'
+        shell: bash
+        run: |
+          cd files
+          for file in scrying-glass-0.119.0-mac-{arm64,x64}.{dmg,zip} \
+            scrying-glass-0.119.0-windows-setup.exe scrying-glass-0.119.0-linux-x86_64.AppImage \
+            scrying-glass-0.119.0.x86_64.rpm scrying-glass_0.119.0_amd64.deb
+          do
+            test -s "$file" || { echo "Missing or empty package $file"; exit 1; }
+          done
+          for file in *.zip; do unzip -tq "$file"; done
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" files/* --draft --title "Scrying Glass ${GITHUB_REF_NAME#v}" --generate-notes
+      - name: Publish Live Maps
+        if: github.ref == 'refs/tags/v0.119.0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --notes-file release-notes/0.119.0.md --draft=false --latest

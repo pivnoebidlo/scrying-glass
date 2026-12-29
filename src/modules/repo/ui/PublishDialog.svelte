@@ -148,6 +148,7 @@
 
       <CoverField bind:cover tree={app.vault.tree} keep={!!entry?.cover} />
 
+      <p class="faint small">{t('repo.dialog.noParty')}</p>
       {#if sizes}
         {#if sizes.music}
           <label class="check"><input type="checkbox" bind:checked={music} /> {t('repo.dialog.music', { size: mb(sizes.music) })}</label>

@@ -4,7 +4,7 @@ import { gridPath } from './grid';
 import { GRID_STYLE, PIN_COLORS, type Fog, type FogOp, type Grid, type MapPin, type MapView } from './types';
 
 export interface LoadedImage {
-  el: HTMLImageElement;
+  el: HTMLImageElement | HTMLVideoElement;
   w: number;
   h: number;
 }
@@ -40,12 +40,18 @@ export function buildFog(fog: Fog, c: HTMLCanvasElement) {
   for (const op of fog.ops) applyFogOp(c, op);
 }
 
-export function applyFogOp(c: HTMLCanvasElement, op: FogOp) {
+export function effectMaskCanvas(img: LoadedImage, ops: FogOp[]) {
+  const mask = fogCanvas(img.w, img.h);
+  for (const op of ops) applyFogOp(mask, op, '#25dfd2');
+  return mask;
+}
+
+export function applyFogOp(c: HTMLCanvasElement, op: FogOp, ink = '#000') {
   const ctx = c.getContext('2d')!;
   const W = c.width;
   const H = c.height;
   ctx.globalCompositeOperation = op.mode === 'reveal' ? 'destination-out' : 'source-over';
-  ctx.fillStyle = ctx.strokeStyle = '#000';
+  ctx.fillStyle = ctx.strokeStyle = ink;
   if (op.kind === 'rect') {
     ctx.fillRect(op.x * W, op.y * H, op.w * W, op.h * H);
   } else if (op.kind === 'rects') {
@@ -103,6 +109,7 @@ export function visibleArea(view: MapView, img: { w: number; h: number }, aspect
 }
 
 export interface DrawOptions {
+  weatherBase?: HTMLImageElement;
   // Непрозрачность тумана: 1 у игроков, полупрозрачный у мастера.
   fogAlpha: number;
   // Размытие края тумана, пиксели canvas.
@@ -175,7 +182,16 @@ export function drawMap(ctx: CanvasRenderingContext2D, img: LoadedImage, fog: HT
 
   ctx.setTransform(xf.s, 0, 0, xf.s, xf.ox, xf.oy);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img.el, 0, 0, img.w, img.h);
+  // The compositor animates the video or weather below this canvas. Fog, grid and tokens only
+  // need a redraw when their state or the viewport changes, not on every frame.
+  const backdrop = img.el instanceof HTMLVideoElement ? img.el : o.weatherBase;
+  if (backdrop) {
+    backdrop.style.left = (100 * xf.ox / c.width) + '%';
+    backdrop.style.top = (100 * xf.oy / c.height) + '%';
+    backdrop.style.width = (100 * img.w * xf.s / c.width) + '%';
+    backdrop.style.height = (100 * img.h * xf.s / c.height) + '%';
+    ctx.clearRect(0, 0, img.w, img.h);
+  } else ctx.drawImage(img.el, 0, 0, img.w, img.h);
   for (const cv of o.covers ?? []) {
     if (cv.alpha <= 0) continue;
     ctx.save();
@@ -208,8 +224,14 @@ export function drawMap(ctx: CanvasRenderingContext2D, img: LoadedImage, fog: HT
   }
 
   ctx.globalAlpha = o.fogAlpha;
-  if (o.fogBlur > 0) ctx.filter = `blur(${o.fogBlur}px)`;
+  if (o.fogBlur > 0) {
+    // Blur samples transparent pixels beyond the mask. Keep hidden areas
+    // opaque even at the outer edge, then soften towards revealed areas.
+    if (o.fogAlpha === 1) ctx.drawImage(fog, 0, 0, img.w, img.h);
+    ctx.filter = `blur(${o.fogBlur}px)`;
+  }
   ctx.drawImage(fog, 0, 0, img.w, img.h);
+  if (backdrop) backdrop.style.visibility = 'visible';
   ctx.globalAlpha = 1;
   ctx.filter = 'none';
 }

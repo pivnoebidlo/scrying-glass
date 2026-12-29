@@ -1,7 +1,9 @@
 // Карты: какая на экране игроков, туман войны, область обзора, сетка.
 import { GRID_SHAPES } from './grid';
 import { defineModule, type ModuleContext } from '../../shared/module';
-import { allFiles } from '../../shared/vault';
+import { startVideo, changeVideo, type VideoCommand } from '../../shared/video';
+import { addPortal, editWeatherLayer, weatherOf, type Weather, type WeatherEffect, type WeatherKind } from './weather';
+import { visualFiles } from '../../shared/vault';
 import { dataOf } from './data';
 import type { FogOp, Grid, MapCover, MapData, MapPin, MapsState, MapToken, MapView } from './types';
 
@@ -12,6 +14,14 @@ const withMap = (s: MapsState, path: string, fn: (d: MapData) => MapData): MapsS
   ...s,
   maps: { ...s.maps, [path]: fn(dataOf(s, path)) },
 });
+
+function applyWeather(data: MapData, value: Partial<Weather>): MapData {
+  const weather = weatherOf(value);
+  if (weather.kind !== 'clear') return { ...data, weather };
+  const next = { ...data };
+  delete next.weather;
+  return next;
+}
 
 const clampView = (v: MapView): MapView => {
   const w = Math.min(Math.max(v.w, 0.02), 4);
@@ -26,12 +36,13 @@ const frac = (v: number) => Math.round((((v % 1) + 1) % 1) * 1000) / 1000;
 function prune(s: MapsState, ctx: ModuleContext): MapsState {
   const tree = ctx.vault.tree;
   if (!tree) return s;
-  const exists = new Set(allFiles(tree, 'image').map((f) => f.path));
+  const exists = new Set(visualFiles(tree).map((f) => f.path));
   const gone = Object.keys(s.maps).filter((p) => !exists.has(p));
   if (!gone.length && (!s.current || exists.has(s.current))) return s;
   const maps = { ...s.maps };
   for (const p of gone) delete maps[p];
-  return { ...s, maps, current: s.current && exists.has(s.current) ? s.current : null };
+  const current = s.current && exists.has(s.current) ? s.current : null;
+  return { ...s, maps, current, video: current ? s.video : undefined };
 }
 
 // Карты из сохранений до меток и жетонов.
@@ -51,6 +62,10 @@ export default defineModule({
   onTreeChange: prune,
 
   actions: {
+    video(s, command: VideoCommand) {
+      return s.video ? { ...s, video: changeVideo(s.video, command) } : s;
+    },
+
     // Подготовить карту к работе (создать данные), не показывая игрокам.
     open(s, { path }: { path: string }) {
       return s.maps[path] ? s : withMap(s, path, (d) => d);
@@ -77,12 +92,32 @@ export default defineModule({
       return withMap(s, path, (d) => (d.covers ? { ...d, covers: d.covers.map((c) => (hit(c) ? { ...c, lifted } : c)) } : d));
     },
 
-    show(s, { path }: { path: string }) {
-      return { ...withMap(s, path, (d) => d), current: path };
+    show(s, { path, weather }: { path: string; weather?: Weather }) {
+      const next = withMap(s, path, d => weather ? applyWeather(d, weather) : d);
+      const video = s.current === path && s.video ? s.video : startVideo(path);
+      return { ...next, current: path, video };
     },
 
     clear(s) {
-      return { ...s, current: null };
+      return { ...s, current: null, video: undefined };
+    },
+
+    addPortal(s, { path, id, center }: { path: string; id: string; center: { x: number; y: number } }) {
+      return withMap(s, path, d => applyWeather(d, addPortal(d.weather, id, center)));
+    },
+    editWeather(s, { path, kind, changes, portalId }: { path: string; kind: WeatherKind; changes?: Partial<WeatherEffect>; portalId?: string }) {
+      return withMap(s, path, d => applyWeather(d, editWeatherLayer(d.weather, kind, changes, portalId)));
+    },
+    setWeather(s, { path, changes }: { path: string; changes: Partial<Weather> }) {
+      return withMap(s, path, d => applyWeather(d, { ...d.weather, ...changes }));
+    },
+
+    maskEffects(s, { path, op }: { path: string; op: FogOp | 'undo' | 'clear' }) {
+      return withMap(s, path, d => {
+        const ops = d.effectMask ?? [];
+        const effectMask = op === 'clear' ? [] : op === 'undo' ? ops.slice(0, -1) : [...ops, op];
+        return { ...d, effectMask: effectMask.length ? effectMask : undefined };
+      });
     },
 
     addFog(s, { path, op }: { path: string; op: FogOp }) {

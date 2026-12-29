@@ -104,6 +104,9 @@ export interface MapCover {
 }
 
 export interface MapData {
+  weather?: import('./weather').Weather;
+  // Map geometry shared across scenes. 'hide' removes the effects, never the map.
+  effectMask?: FogOp[];
   fog: Fog;
   view: MapView;
   grid: Grid;
@@ -116,6 +119,7 @@ export interface MapData {
 }
 
 export interface MapsState {
+  video?: import('../../shared/video').Playback;
   // Карта на экране игроков.
   current: string | null;
   // Данные всех карт, которые открывали, по пути в хранилище.

@@ -65,7 +65,9 @@
       {#each visible as f (f.path)}
         {@const on = chosen.includes(f.path) || skip.includes(f.path)}
         <button class="item" class:on class:skip={skip.includes(f.path)} title={skip.includes(f.path) ? t('lib.alreadyAddedPath', { path: f.path }) : f.path} onclick={() => pick(f.path)}>
-          {#if f.kind === 'image'}
+          {#if f.kind === 'video'}
+            <video src={vaultUrl(f.path)} muted preload="metadata"></video>
+          {:else if f.kind === 'image'}
             <img src={thumb(vaultUrl(f.path), 200)} alt="" loading="lazy" />
           {:else}
             <div class="doc"><ScrollText size={28} /><b>{prettyName(f.path)}</b></div>
@@ -155,7 +157,7 @@
   .item:hover {
     border-color: var(--accent);
   }
-  .item img {
+  .item img, .item video {
     width: 100%;
     aspect-ratio: 3 / 4;
     object-fit: cover;

@@ -2,6 +2,7 @@
 // блок в панели экрана игроков, настройки.
 import { Maximize, Wallpaper } from '@lucide/svelte';
 import { t } from '../../renderer/lib/i18n.svelte';
+import VideoAudio from '../../renderer/lib/VideoAudio.svelte';
 import { defineControl } from '../../renderer/lib/contrib';
 import { inTray } from '../scenes/tray';
 import { dispatch } from '../../renderer/lib/store.svelte';
@@ -22,6 +23,7 @@ export default defineControl({
   view: View,
   sidebar: Sidebar,
   screen: OnScreen,
+  background: VideoAudio,
   screenEmpty: (app) => (app.scene.background || inTray(app, 'background') ? null : t('empty.none')),
   settings: Settings,
   imageActions: [

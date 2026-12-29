@@ -3,6 +3,7 @@ import { Wind } from '@lucide/svelte';
 import { t } from '../../renderer/lib/i18n.svelte';
 import { defineControl } from '../../renderer/lib/contrib';
 import { inTray } from '../scenes/tray';
+import { ambienceMix } from '../music/ambienceMix';
 import OnScreen from './ui/OnScreen.svelte';
 
 export default defineControl({
@@ -14,5 +15,5 @@ export default defineControl({
   icon: Wind,
   order: 20.5,
   screen: OnScreen,
-  screenEmpty: (app) => (app.music.ambience.length || inTray(app, 'ambience') ? null : t('empty.none')),
+  screenEmpty: (app) => (ambienceMix(app.music, app.maps).loops.length || inTray(app, 'ambience') ? null : t('empty.none')),
 });

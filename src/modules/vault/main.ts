@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { shell, type OpenDialogOptions } from 'electron';
 import { defineModule, type ModuleContext } from '../../shared/module';
 import type { LangSetting } from '../../shared/i18n/core';
-import { AUDIO_EXT, COVER_SUFFIX, DEFAULT_ROLES, IMAGE_EXT, roleAccepts, type FolderRole, type RoleNames, type ThemeSetting, type VaultState } from '../../shared/vault';
+import { AUDIO_EXT, COVER_SUFFIX, DEFAULT_ROLES, VIDEO_EXT, IMAGE_EXT, roleAccepts, type FolderRole, type RoleNames, type ThemeSetting, type VaultState } from '../../shared/vault';
 import { clipboardFiles, clipboardImage, freeName } from '../../main/files';
 import { listCards } from '../../main/cards';
 import { deleteWords, discard, trashSettings } from '../../main/trash';
@@ -86,7 +86,7 @@ export default defineModule({
         title: t('vault.dlg.addFiles'),
         properties: ['openFile', 'multiSelections'],
         filters: [
-          { name: t('vault.dlg.imagesAndMusic'), extensions: [...IMAGE_EXT, ...AUDIO_EXT].map((e) => e.slice(1)) },
+          { name: t('vault.dlg.imagesAndMusic'), extensions: [...IMAGE_EXT, ...VIDEO_EXT, ...AUDIO_EXT].map((e) => e.slice(1)) },
         ],
       });
       if (res.canceled) return s;
@@ -102,7 +102,7 @@ export default defineModule({
     async addFiles(s, { folder, paths }: { folder: string; paths: string[] }, ctx) {
       const dir = ctx.vault.resolve(folder);
       if (!dir) return s;
-      const ok = [...IMAGE_EXT, ...AUDIO_EXT, '.pdf'];
+      const ok = [...IMAGE_EXT, ...VIDEO_EXT, ...AUDIO_EXT, '.pdf'];
       for (const src of paths) {
         if (!ok.includes(path.extname(src).toLowerCase()) || !fs.statSync(src, { throwIfNoEntry: false })?.isFile()) continue;
         await fs.promises.copyFile(src, path.join(dir, freeName(dir, path.basename(src))), fs.constants.COPYFILE_EXCL);

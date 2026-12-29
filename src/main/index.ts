@@ -1,4 +1,6 @@
 // Ядро: единое состояние, хранилище, сохранение, загрузка модулей, IPC.
+import { makeMapClip } from './youtubeMap';
+import type { ClipResult, MapClip } from '../shared/youtubeMap';
 import { conditionTargets, displayConditionLabels, healthTargets, roomDamage, syncHealth } from './lssHealth';
 import { linkedId, roomCandidate, usesRoomConditions } from '../shared/lssRoom';
 import { initializeRoomWallets, roomCard } from './lssCards';
@@ -15,6 +17,7 @@ import { getLang, isLang, resolveLang, setLang, t, type Lang, type LangSetting }
 import { allFiles, dirname, LIBRARY, renamePath, safeFileName, setRoleNames, HIDDEN_THEMES, isLightTheme, isTheme, THEME_BACKGROUND, type RoleNames, type ThemeSetting, type VaultFolder, type VaultState } from '../shared/vault';
 import { createSnapshot, listSnapshots, restoreSnapshot, type Reason } from './backups';
 import { factionsOf, factionsSlice, renamedModules, type FactionSlices } from '../shared/oldstate';
+import { publicationFilter } from './publicAdventure';
 import { folderFiles, freeFolder, PACK_EXT, packManifest, readPack, remap, writePack, type LibraryCard, type PackSlices, type Shrink } from './packs';
 import { shrinker } from './shrink';
 import { BACKUP_EXT, backupSizes, placeFiles, readBackup, writeBackup } from './archive';
@@ -998,6 +1001,36 @@ ipcMain.handle('compendium:rename', async (_event, { path: rel, title }: { path:
   return next;
 });
 
+let mapImport: AbortController | undefined;
+app.on('before-quit', () => mapImport?.abort());
+ipcMain.handle('maps:cancelClip', event => {
+  if (event.sender === getControlWindow()?.webContents) mapImport?.abort();
+});
+ipcMain.handle('maps:importClip', async (event, clip: MapClip): Promise<ClipResult> => {
+  const root = vaultRoot;
+  const target = () => vaultTree && roleFolderHere(vaultTree, state.adventures, 'maps')?.path;
+  const folder = target();
+  const dir = folder && resolveInVault(folder);
+  if (event.sender !== getControlWindow()?.webContents || !root || !folder || !dir) return { error: 'folder' };
+  if (mapImport) return { error: 'busy' };
+  const job = mapImport = new AbortController();
+  const cancel = () => job.abort();
+  event.sender.once('destroyed', cancel);
+  try {
+    return await makeMapClip(clip, job.signal, async (file, name) => {
+      if (root !== vaultRoot || folder !== target() ||
+          !fs.realpathSync(dir).startsWith(fs.realpathSync(root) + path.sep)) return { error: 'folder' };
+      const unique = freeName(dir, name);
+      await fs.promises.copyFile(file, path.join(dir, unique), fs.constants.COPYFILE_EXCL);
+      if (root === vaultRoot) rescanVault();
+      return { path: folder + '/' + unique };
+    });
+  } finally {
+    event.sender.removeListener('destroyed', cancel);
+    mapImport = undefined;
+  }
+});
+
 // Переименовать файл хранилища (картинку, трек) по команде пользователя. Ссылки на него поправляются сразу и
 // синхронно — в состоянии всех модулей и в портретах карточек, — до того как наблюдатель увидит пропажу старого
 // файла (иначе onTreeChange успел бы убрать его с экрана и из сцен). Новый путь или null.
@@ -1296,12 +1329,12 @@ ipcMain.handle('packs:export', async (_event, adventure: string) => {
 
 // The adventure into one .sgpack file: its folder (music and PDFs — if asked), what the app knows of it and the
 // library cards it refers to. For the export and for the repository.
-async function buildPack(adventure: string, out: string, opts: { music: boolean; pdf?: boolean; shrink?: Shrink }, onProgress?: (done: number, total: number) => void) {
+async function buildPack(adventure: string, out: string, opts: { music: boolean; pdf?: boolean; shrink?: Shrink; publication?: ReturnType<typeof publicationFilter> }, onProgress?: (done: number, total: number) => void) {
   const folder = resolveInVault(adventure);
   if (!folder || !isDir(folder)) throw new Error(t('core.notAdventure'));
   const s = state as unknown as AnyRec & { scenes: { scenes: AnyRec[]; trays?: AnyRec }; maps: { maps: Record<string, AnyRec> }; initiative: { encounters: AnyRec[] }; order: { groups: Record<string, string[]> }; portraits: { names: Record<string, string> } };
   const pick = <T,>(o: Record<string, T>, keep: (k: string) => boolean) => Object.fromEntries(Object.entries(o).filter(([k]) => keep(k)));
-  const slices: PackSlices = {
+  const rawSlices: PackSlices = {
     scenes: s.scenes.scenes.filter((x) => x['adventure'] === adventure),
     maps: pick(s.maps.maps, (k) => inAdventure(adventure, k)),
     encounters: s.initiative.encounters.filter((x) => x['adventure'] === adventure),
@@ -1315,6 +1348,7 @@ async function buildPack(adventure: string, out: string, opts: { music: boolean;
     calendar: state.worldtime.calendars?.[adventure],
     repo: state.repo.published[adventure],
   };
+  const slices = opts.publication?.clean(rawSlices) ?? rawSlices;
   // Общие карточки, на которые ссылаются заготовки и метки карт приключения.
   const refs = new Set<string>();
   const collect = (v: unknown): void => {
@@ -1351,6 +1385,7 @@ async function buildPack(adventure: string, out: string, opts: { music: boolean;
     library,
     pdf: opts.pdf,
     shrink: opts.shrink,
+    exclude: opts.publication?.exclude,
   }, onProgress);
 }
 
@@ -1771,7 +1806,7 @@ ipcMain.handle('repo:cover', (_event, { source, author, id, version }: { source:
 ipcMain.handle('repo:sizes', (_event, adventure: string) => {
   const folder = resolveInVault(adventure);
   if (!folder || !isDir(folder)) return null;
-  const all = folderFiles(folder, true);
+  const all = folderFiles(folder, true, true, publicationFilter(adventure, listCards()).exclude);
   const sum = (re: RegExp) => all.filter((f) => re.test(f.rel)).reduce((n, f) => n + f.size, 0);
   // Files of its own: the cover alone is no content (publishing an empty adventure or supplement is not allowed).
   const files = all.filter((f) => f.rel !== COVER_FILE).length;
@@ -1812,7 +1847,8 @@ const sourceByUrl = (url: string) => repoInfo().sources.find((x) => x.url === ur
 ipcMain.handle('repo:publish', async (_event, p: { source: string; adventure: string; title: string; description: string; lang: string; music: boolean; pdf?: boolean; cover?: string; id?: string | null }) => {
   if (!vaultRoot || !state.adventures.list.includes(p.adventure)) return null;
   // Nothing in it — nothing to publish (the window says so first).
-  const content = folderFiles(resolveInVault(p.adventure) ?? '', true).filter((f) => f.rel !== COVER_FILE).length;
+  const publication = publicationFilter(p.adventure, listCards());
+  const content = folderFiles(resolveInVault(p.adventure) ?? '', p.music, !!p.pdf, publication.exclude).filter((f) => f.rel !== COVER_FILE).length;
   const scenes = (state as unknown as { scenes: { scenes: AnyRec[] } }).scenes.scenes.some((x) => x['adventure'] === p.adventure);
   if (!content && (state.adventures.supplements?.[p.adventure] || !scenes)) throw new Error('repo:empty');
   // The same id in every source: publishing again anywhere updates that source's entry.
@@ -1825,7 +1861,7 @@ ipcMain.handle('repo:publish', async (_event, p: { source: string; adventure: st
   try {
     // Lighter pictures: the repository keeps every adventure (shrink.ts).
     const shrink = shrinker(tmp + '.images');
-    await buildPack(p.adventure, tmp, { music: p.music, pdf: !!p.pdf, shrink }, (done, total) => repoProgress({ phase: 'pack', done, total }));
+    await buildPack(p.adventure, tmp, { music: p.music, pdf: !!p.pdf, shrink, publication }, (done, total) => repoProgress({ phase: 'pack', done, total }));
     const entry = await repoPublish(p.source, tmp, {
       // The window found the GM's own entry (no mark in the vault) or asked for a new one (null).
       id: p.id === null ? newAdventureId() : p.id && ID_RE.test(p.id) ? p.id : (known?.id ?? newAdventureId()),

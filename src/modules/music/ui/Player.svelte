@@ -8,8 +8,9 @@
   import { vaultUrl, assetUrl } from '../../../shared/vault';
   import { fade, isFading, live, playback, provideSeek } from './playback.svelte';
   import { output, route, watchDevices } from './output.svelte';
+  import { ambienceMix } from '../ambienceMix';
 
-  let { ms }: ModuleProps<'music'> = $props();
+  let { ms, app }: ModuleProps<'music'> = $props();
 
   const FADE_MS = 400;
   // Into a fight and out of it: slower, the music turns rather than cuts.
@@ -149,10 +150,11 @@
 
   // ---- Атмосфера: по одному зацикленному звуку на каждый файл ----
   const loops = new Map<string, HTMLAudioElement>();
+  const mix = $derived(ambienceMix(ms, app.maps));
 
   $effect(() => {
-    const items = ms.ambience.map((x) => ({ path: x.path, volume: live.ambient[x.path] ?? x.volume }));
-    const master = (live.ambienceVolume ?? ms.ambienceVolume) * (ms.ambiencePlaying ? 1 : 0);
+    const items = mix.loops.map((x) => ({ path: x.path, volume: live.ambient[x.path] ?? x.volume }));
+    const master = (live.ambienceVolume ?? ms.ambienceVolume) * (mix.playing ? 1 : 0);
     untrack(() => {
       for (const [path, a] of loops) {
         if (!items.some((x) => x.path === path)) {
@@ -203,7 +205,7 @@
     else if (matches(e, 'volumeUp')) vol(0.1);
     else if (matches(e, 'volumeDown')) vol(-0.1);
     else if (matches(e, 'ambience')) {
-      if (ms.ambience.length) dispatch('music', 'toggleAmbience');
+      if (mix.loops.length) dispatch('music', 'toggleAmbience');
     } else return;
     e.preventDefault();
   }

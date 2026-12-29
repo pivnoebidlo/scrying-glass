@@ -248,7 +248,9 @@ export default defineModule({
     },
 
     toggleAmbience(s) {
-      return s.ambience.length ? { ...s, ambiencePlaying: !s.ambiencePlaying } : s;
+      return s.ambience.length
+        ? { ...s, ambiencePlaying: !s.ambiencePlaying, weatherMuted: s.ambiencePlaying }
+        : { ...s, weatherMuted: !s.weatherMuted };
     },
 
     clearAmbience(s) {

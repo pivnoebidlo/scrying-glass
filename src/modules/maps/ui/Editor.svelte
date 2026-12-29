@@ -4,16 +4,19 @@
   import { t } from '../../../renderer/lib/i18n.svelte';
   import RoleFolderNames from '../../../renderer/lib/RoleFolderNames.svelte';
   import { untrack } from 'svelte';
-  import { Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
+  import { Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { mapDisplay } from '../../../renderer/lib/nav';
   import Slider from '../../../renderer/lib/Slider.svelte';
   import { dispatch } from '../../../renderer/lib/store.svelte';
-  import { vaultUrl } from '../../../shared/vault';
+  import WeatherLayer from './WeatherLayer.svelte';
+  import { weatherLayers, weatherOf, WEATHER, MAX_PORTALS, portalKey, type WeatherEffect, type WeatherKind } from '../weather';
+  import MapVideo from './MapVideo.svelte';
+  import { vaultUrl, isVideo } from '../../../shared/vault';
   import { dataOf } from '../data';
   import { mapGroups } from '../library';
   import {
-    applyFogOp, buildFog, drawMap, drawPins, fitCanvas, fogCanvas, loadImage, pinHead, visibleArea, type LoadedImage, type Xf,
+    applyFogOp, effectMaskCanvas, buildFog, drawMap, drawPins, fitCanvas, fogCanvas, loadImage, pinHead, visibleArea, type LoadedImage, type Xf,
     coverPicture,
     coverStep,
     shownCovers,
@@ -49,9 +52,34 @@
     { id: 'tokens', icon: UsersRound },
     { id: 'pins', icon: MapPin },
     { id: 'covers', icon: House },
+    { id: 'weather', icon: Sparkles },
   ];
   // Roofs: only on a map that has them (made in the map editor).
-  const tabs = $derived(TABS.filter((tb) => tb.id !== 'covers' || !!data?.covers?.length));
+  const tabs = $derived(TABS.filter(tb => tb.id !== 'covers' || !!data?.covers?.length));
+  const icons = { clear: Sun, rain: CloudRain, snow: Snowflake, mist: CloudFog, storm: CloudLightning, sandstorm: Wind, leaves: Leaf, embers: Flame, fireflies: Sparkles, vortex: Orbit };
+  const weather = $derived(weatherOf(data?.weather));
+  const effects = $derived(weatherLayers(weather));
+  const portals = $derived(effects.filter(e => e.kind === 'vortex'));
+  const masking = $derived(ui.tab === 'weather' && ui.tool !== 'pan');
+  let placing = $state<string | null>(null);
+  const placingVortex = $derived(placing && ui.tab === 'weather' && !masking);
+  $effect(() => {
+    if (ui.tab !== 'weather' || masking || (placing && placing !== '+' && !portals.some(p => portalKey(p) === placing))) placing = null;
+  });
+  function place(id: string) {
+    ui.tool = 'pan';
+    placing = placing === id ? null : id;
+  }
+  function setWeather(kind: WeatherKind, changes?: Partial<WeatherEffect>, portalId?: string) {
+    if (path) dispatch('maps', 'editWeather', { path, kind, changes, portalId });
+  }
+  function maskOp(op: FogOp | 'undo' | 'clear') {
+    if (path) return dispatch('maps', 'maskEffects', { path, op });
+  }
+  const maskTools = [
+    { id: 'hideRect', icon: SquareDashed }, { id: 'hide', icon: Brush },
+    { id: 'revealRect', icon: SquareDashedMousePointer }, { id: 'reveal', icon: Eraser },
+  ] as const;
   const TAB_TOOLS: Record<Tab, ToolDef[]> = {
     fog: [
       PAN,
@@ -64,11 +92,12 @@
     grid: [PAN, { id: 'grid', icon: Move3d }],
     tokens: [PAN, { id: 'token', icon: CircleUserRound }],
     pins: [PAN, { id: 'pin', icon: MapPinPlus }],
+    weather: [PAN],
     covers: [PAN, { id: 'cover', icon: House }],
   };
   // The tool a section starts with; the fog remembers the last one.
   let fogTool: Tool = 'reveal';
-  const START: Record<Exclude<Tab, 'fog'>, Tool> = { view: 'view', grid: 'pan', tokens: 'token', pins: 'pin', covers: 'cover' };
+  const START: Record<Exclude<Tab, 'fog'>, Tool> = { view: 'view', grid: 'pan', tokens: 'token', pins: 'pin', covers: 'cover', weather: 'pan' };
 
   function openTab(tab: Tab) {
     if (ui.tab === 'fog' && ui.tool !== 'pan') fogTool = ui.tool;
@@ -84,7 +113,10 @@
   const tokens = $derived(data ? tokenViews(data.tokens, app.initiative) : []);
 
   let canvas = $state<HTMLCanvasElement>();
+  let failed = $state(false);
+  let weatherBase = $state<HTMLImageElement>();
   let img = $state.raw<LoadedImage | null>(null);
+  const mask = $derived(img && (masking || data?.effectMask?.length) ? effectMaskCanvas(img, data?.effectMask ?? []) : undefined);
   let fog: HTMLCanvasElement | null = null;
   // Вид мастера: свой, у игроков — другой (data.view).
   let xf: Xf = { s: 1, ox: 0, oy: 0 };
@@ -95,8 +127,8 @@
 
   type Drag =
     | { kind: 'pan'; sx: number; sy: number; ox: number; oy: number }
-    | { kind: 'brush'; op: Extract<FogOp, { kind: 'brush' }>; lx: number; ly: number }
-    | { kind: 'rect'; mode: 'reveal' | 'hide'; x0: number; y0: number; x1: number; y1: number }
+    | { kind: 'brush'; mask?: HTMLCanvasElement; op: Extract<FogOp, { kind: 'brush' }>; lx: number; ly: number }
+    | { kind: 'rect'; mask?: HTMLCanvasElement; mode: 'reveal' | 'hide'; x0: number; y0: number; x1: number; y1: number }
     | { kind: 'view'; sx: number; sy: number; view0: MapView }
     | { kind: 'resize'; handle: Handle; r0: Rect }
     | { kind: 'pin'; id: string; sx: number; sy: number; x0: number; y0: number; moved: boolean }
@@ -129,10 +161,12 @@
     const p = path;
     img = null;
     fog = null;
+    drag = null;
     fitted = false;
-    if (!p) return;
+    failed = false;
+    if (!p || isVideo(p)) return;
     let cancelled = false;
-    loadImage(vaultUrl(p)).then((i) => !cancelled && (img = i), () => {});
+    loadImage(vaultUrl(p)).then((i) => !cancelled && (img = i), () => !cancelled && (failed = true));
     return () => (cancelled = true);
   });
 
@@ -149,6 +183,11 @@
 
   $effect(() => {
     void data?.view;
+    void weatherBase;
+    void mask;
+    void masking;
+    void ui.tab;
+    void portals;
     void data?.grid;
     void data?.covers;
     void data?.pins;
@@ -165,6 +204,7 @@
   $effect(() => {
     void path;
     untrack(() => {
+      placing = null;
       ui.pin = null;
       ui.token = null;
       ui.follow = false;
@@ -190,6 +230,7 @@
     const tv = tokenPreview;
     const i = img;
     drawMap(ctx, img, fog, xf, {
+      weatherBase,
       fogAlpha: 0.6,
       fogBlur: 0,
       grid: gridPreview ? { ...data.grid, ...gridPreview } : data.grid,
@@ -205,6 +246,32 @@
           master: { selected: ui.token, hover: hoverToken, font: `500 ${11 * dpr()}px -apple-system, system-ui, sans-serif` },
         }),
     });
+    if (masking && mask) {
+      ctx.save();
+      ctx.resetTransform();
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(mask, xf.ox, xf.oy, img.w * xf.s, img.h * xf.s);
+      ctx.restore();
+    }
+    // Match the editor rows even when several portals have the same color.
+    if (ui.tab === 'weather' && !masking && portals.length > 1) {
+      ctx.save();
+      ctx.resetTransform();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold ${12 * dpr()}px system-ui`;
+      portals.forEach(({ center }, index) => {
+        if (!center) return;
+        const x = xf.ox + center.x * i.w * xf.s, y = xf.oy + center.y * i.h * xf.s;
+        ctx.fillStyle = '#090819dd';
+        ctx.beginPath();
+        ctx.arc(x, y, 10 * dpr(), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(String(index + 1), x, y);
+      });
+      ctx.restore();
+    }
     const pv = pinPreview;
     drawPins(ctx, pv ? pins.map((p) => (p.id === pv.id ? { ...p, x: pv.x, y: pv.y } : p)) : pins, img, xf, {
       r: PIN_R * dpr(),
@@ -352,6 +419,15 @@
       /* бывает у необычных устройств ввода; рисовать можно и без захвата */
     }
     const p = at(e);
+    if (placingVortex && e.button === 0 && !spaceDown) {
+      const center = toMap(p);
+      if (center.x >= 0 && center.x <= 1 && center.y >= 0 && center.y <= 1) {
+        if (placing === '+') dispatch('maps', 'addPortal', { path, id: crypto.randomUUID(), center });
+        else if (placing) setWeather('vortex', { center }, placing);
+        placing = null;
+      }
+      return;
+    }
     const hit = e.button === 0 && !spaceDown && (ui.tool === 'pin' || ui.tool === 'pan') ? pinAt(p) : null;
     const tok = !hit && e.button === 0 && !spaceDown && (ui.tool === 'token' || ui.tool === 'pan') ? tokenAt(p) : null;
     if (tok) {
@@ -387,10 +463,10 @@
         r: (ui.brush * dpr()) / xf.s / img.w,
         points: [m.x, m.y],
       };
-      drag = { kind: 'brush', op, lx: p.x, ly: p.y };
-      applyFogOp(fog, { ...op, points: [m.x, m.y] });
+      drag = { kind: 'brush', mask: masking ? mask : undefined, op, lx: p.x, ly: p.y };
+      applyFogOp(drag.mask ?? fog, { ...op, points: [m.x, m.y] }, drag.mask ? '#25dfd2' : '#000');
     } else if (ui.tool === 'revealRect' || ui.tool === 'hideRect') {
-      drag = { kind: 'rect', mode: ui.tool === 'revealRect' ? 'reveal' : 'hide', x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+      drag = { kind: 'rect', mask: masking ? mask : undefined, mode: ui.tool === 'revealRect' ? 'reveal' : 'hide', x0: p.x, y0: p.y, x1: p.x, y1: p.y };
     } else if (ui.tool === 'view') {
       ui.follow = false;
       const h = handleAt(p);
@@ -421,7 +497,7 @@
       const a = toMap({ x: drag.lx, y: drag.ly });
       const b = toMap(p);
       drag.op.points.push(b.x, b.y);
-      applyFogOp(fog, { ...drag.op, points: [a.x, a.y, b.x, b.y] });
+      applyFogOp(drag.mask ?? fog, { ...drag.op, points: [a.x, a.y, b.x, b.y] }, drag.mask ? '#25dfd2' : '#000');
       drag = { ...drag, lx: p.x, ly: p.y };
     } else if (drag.kind === 'rect') {
       drag = { ...drag, x1: p.x, y1: p.y };
@@ -462,12 +538,15 @@
     drag = null;
     if (!d || !path || !img) return draw();
     if (d.kind === 'brush') {
-      await dispatch('maps', 'addFog', { path, op: d.op });
+      if (d.mask) await maskOp(d.op);
+      else await dispatch('maps', 'addFog', { path, op: d.op });
     } else if (d.kind === 'rect') {
       const a = toMap({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1) });
       const b = toMap({ x: Math.max(d.x0, d.x1), y: Math.max(d.y0, d.y1) });
       if (b.x - a.x > 0.002 && b.y - a.y > 0.002) {
-        await dispatch('maps', 'addFog', { path, op: { mode: d.mode, kind: 'rect', x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y } });
+        const op: FogOp = { mode: d.mode, kind: 'rect', x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+        if (d.mask) await maskOp(op);
+        else await dispatch('maps', 'addFog', { path, op });
       }
     } else if (d.kind === 'pin' && pinPreview) {
       const pv = pinPreview;
@@ -511,7 +590,8 @@
 
   function keydown(e: KeyboardEvent) {
     if (typing(e)) return;
-    if (e.key === 'Escape' && (ui.pin || ui.token)) {
+    if (e.key === 'Escape' && (placing || ui.pin || ui.token)) {
+      placing = null;
       ui.pin = null;
       ui.token = null;
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && pin && path) {
@@ -526,7 +606,8 @@
       spaceDown = true;
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && path) {
       e.preventDefault();
-      dispatch('maps', 'undoFog', { path });
+      if (ui.tab === 'weather') maskOp('undo');
+      else dispatch('maps', 'undoFog', { path });
     }
   }
 
@@ -690,6 +771,7 @@
   }
 
   const cursor = $derived(
+    placingVortex && !spaceDown ? 'crosshair' :
     drag?.kind === 'resize'
       ? HANDLE_CURSOR[drag.handle]
       : hoverHandle && !drag
@@ -732,14 +814,89 @@
         <button class="icon-btn" title={t('maps.toTrash')} onclick={() => dispatch('vault', 'trash', { paths: [path] })}><Trash2 size={15} /></button>
       </div>
 
-      <div class="options">
+      <div class="options" class:weather={ui.tab === 'weather'}>
         <div class="seg">
           {#each TAB_TOOLS[ui.tab] as tool (tool.id)}
-            <button class:active={ui.tool === tool.id} disabled={tool.id === 'grid' && !data.grid.on} title={t(`maps.tool.${tool.id}`)} onclick={() => (ui.tool = tool.id)}><tool.icon size={15} /></button>
+            <button class:active={ui.tool === tool.id} disabled={tool.id === 'grid' && !data.grid.on} title={t(`maps.tool.${tool.id}`)} onclick={() => { placing = null; ui.tool = tool.id; }}><tool.icon size={15} /></button>
           {/each}
         </div>
 
-        {#if ui.tab === 'fog'}
+        {#if ui.tab === 'weather'}
+          <div class="seg">
+            {#each WEATHER as kind}
+              {@const Icon = icons[kind]}
+              {@const enabled = kind === 'clear' ? !effects.length : effects.some(e => e.kind === kind)}
+              <button class:active={enabled} aria-pressed={enabled} disabled={kind === 'vortex' && portals.length >= MAX_PORTALS}
+                title={t(`maps.weather.${kind}`)} aria-label={t(`maps.weather.${kind}`)} onclick={() => {
+                  if (kind === 'vortex' && portals.length) place('+');
+                  else { placing = null; setWeather(kind); }
+                }}>
+                <Icon size={16} />
+              </button>
+            {/each}
+          </div>
+          <button class="btn" class:on={placing === '+'} disabled={portals.length >= MAX_PORTALS}
+            onclick={() => place('+')}><Plus size={14} /> {t(placing === '+' ? 'maps.weather.pick' : 'maps.weather.add')}</button>
+          <button class="btn" class:on={masking} aria-pressed={masking}
+            onclick={() => ui.tool = masking ? 'pan' : 'hideRect'}><House size={14} /> {t('maps.mask.label')}</button>
+          {#if masking}
+            <div class="effect-row">
+              <div class="seg">
+                {#each maskTools as tool}
+                  <button class:active={ui.tool === tool.id} title={t(`maps.mask.${tool.id}`)}
+                    aria-label={t(`maps.mask.${tool.id}`)} onclick={() => ui.tool = tool.id}><tool.icon size={15} /></button>
+                {/each}
+              </div>
+              {#if ui.tool === 'hide' || ui.tool === 'reveal'}
+                <label class="opt">{t('maps.brushShort')}<span class="slider"><Slider value={ui.brush} min={8} max={160} step={1} oninput={v => ui.brush = v} /></span></label>
+              {/if}
+              <button class="icon-btn" title={t('maps.mask.undo')} disabled={!data.effectMask?.length} onclick={() => maskOp('undo')}><Undo2 size={14} /></button>
+              <button class="btn" disabled={!data.effectMask?.length} onclick={() => { if (confirm(t('maps.mask.confirm'))) maskOp('clear'); }}>{t('maps.mask.clear')}</button>
+              <span class="note">{t('maps.mask.hint')}</span>
+            </div>
+          {:else}
+            <span class="note">{t('maps.weather.combine')}</span>
+          {/if}
+          {#each effects as effect (effect.kind === 'vortex' ? 'vortex-' + portalKey(effect) : effect.kind)}
+            {@const id = effect.kind === 'vortex' ? portalKey(effect) : undefined}
+            <div class="effect-row">
+              <strong>{t(`maps.weather.${effect.kind}`)}{id ? ' ' + (portals.indexOf(effect) + 1) : ''}</strong>
+              <label class="opt">
+                <span>{t('maps.weather.strength')}</span>
+                <span class="slider"><Slider value={effect.strength} min={0.05} max={1} step={0.05}
+                  oninput={strength => setWeather(effect.kind, { strength }, id)} /></span>
+              </label>
+              {#if effect.kind === 'vortex'}
+                <button class="btn" class:on={placing === id} aria-pressed={placing === id} onclick={() => place(portalKey(effect))}>
+                  <Crosshair size={14} /> {t(placing === id ? 'maps.weather.pick' : 'maps.weather.place')}
+                </button>
+                <label class="opt color">
+                  {t('maps.weather.color')}
+                  <input type="color" value={effect.color ?? '#7b80ff'}
+                    oninput={e => setWeather('vortex', { color: e.currentTarget.value }, id)} />
+                </label>
+                <button class="icon-btn" title={t('maps.weather.resetColor')} aria-label={t('maps.weather.resetColor')}
+                  disabled={!effect.color} onclick={() => setWeather('vortex', { color: '' }, id)}>
+                  <RotateCcw size={14} />
+                </button>
+              {:else}
+                <label class="opt" title={t('maps.weather.windHint')}>
+                  <span>{t('maps.weather.wind')}</span>
+                  <span class="slider"><Slider value={effect.wind} min={-1} max={1} step={0.1}
+                    oninput={wind => setWeather(effect.kind, { wind })} /></span>
+                </label>
+              {/if}
+              {#if effect.kind !== 'mist' && effect.kind !== 'fireflies'}
+                <label class="opt"><input type="checkbox" checked={!!effect.sound}
+                  onchange={e => setWeather(effect.kind, { sound: e.currentTarget.checked }, id)} />{t('maps.weather.sound')}</label>
+              {/if}
+              {#if id}
+                <button class="icon-btn" title={t('maps.weather.remove')} aria-label={t('maps.weather.remove')}
+                  onclick={() => setWeather('vortex', undefined, id)}><Trash2 size={14} /></button>
+              {/if}
+            </div>
+          {/each}
+        {:else if ui.tab === 'fog'}
           {#if ui.tool === 'reveal' || ui.tool === 'hide'}
             <label class="opt" title={t('maps.brush')}><span>{t('maps.brushShort')}</span><span class="slider"><Slider value={ui.brush} min={8} max={160} step={1} oninput={(v) => (ui.brush = v)} /></span></label>
           {/if}
@@ -837,7 +994,16 @@
     </header>
 
     <div class="stage">
+      {#key path}
+        {#if isVideo(path)}
+          <MapVideo {path} clock={shown ? ms.video : undefined} ready={i => (img = i)} failed={() => (failed = true)} />
+        {/if}
+        {#if img && effects.some(e => e.strength > 0)}
+          <WeatherLayer image={img.el} {effects} {mask} bind:base={weatherBase} />
+        {/if}
+      {/key}
       <canvas
+        style:visibility={img && !failed ? 'visible' : 'hidden'}
         bind:this={canvas}
         style:cursor
         onpointerdown={down}
@@ -848,7 +1014,7 @@
         onwheel={wheel}
         oncontextmenu={(e) => ui.tool === 'cover' && e.preventDefault()}
       ></canvas>
-      {#if !img}<div class="loading faint">{t('maps.loading')}</div>{/if}
+      {#if !img || failed}<div class="loading faint">{t(failed ? 'maps.failed' : 'maps.loading')}</div>{/if}
       {#if ui.tab === 'tokens' && ui.tokenList}
         <TokenPanel {path} {tokens} {data} onaddcard={addCard} />
       {:else if ui.tab === 'pins' && (pin || ui.pinList)}
@@ -927,6 +1093,10 @@
     border-top: 1px solid var(--border);
     background: var(--bg-secondary);
   }
+  .options.weather { flex-wrap: wrap; overflow-y: auto; max-height: 32vh; }
+  .effect-row { display: flex; flex: 0 0 100%; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+  .effect-row strong { width: 130px; font-size: 12px; }
+  .weather .slider { width: 90px; }
   .sep {
     width: 1px;
     height: 20px;
@@ -1019,6 +1189,7 @@
     position: relative;
     flex: 1;
     min-height: 0;
+    overflow: hidden;
     background: #111;
   }
   canvas {

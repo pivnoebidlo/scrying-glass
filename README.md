@@ -731,7 +731,44 @@ card of that people can become another one and back. The others go together with
 
 ## Maps
 
-Pictures from maps folders (or any picture with "Show as a map"). The toolbar has two rows: the top one picks a
+**Effects on images and video maps.** Open Effects and select rain, snow, mist, a thunderstorm, a sandstorm, falling leaves, embers, fireflies or an arcane vortex.
+Embers have optional campfire audio. Fireflies glow silently.
+Thunderstorms include flashes of light. Choose Rain for precipitation without flashes.
+Adjust intensity and wind direction, with calm at the center. Combine effects on an image or video, for example rain and an arcane vortex.
+Adjust each intensity separately. Click again to remove one effect or choose Clear to disable all.
+Fog of war hides both the video and the effects in concealed areas. Each map remembers its weather, and changes go live when the map is on screen.
+Saving a scene captures the weather with the map. To update it, capture the map again in the scene editor. Older scenes keep the current weather.
+Wind steers sandstorms and falling leaves. Sound adds desert wind or wind in the trees.
+Click the Portal color swatch to change the glow. The circular arrow restores the original colors.
+Choose Add portal and click the map to place up to 12 portals. Only the GM sees their numbers.
+Each row has separate color, size, sound and delete controls. To move one, select Place vortex and click the map. Esc cancels placement.
+Intensity adjusts the radius. Sound adds whistling wind. The vortex stays anchored when you pan or zoom.
+Pausing the video leaves the weather running. Turn on Sound for rain, thunderstorms or winter wind during snowfall.
+Each audible effect on the displayed map contributes a loop to Ambience. Its level follows intensity and the ambience volume.
+A matching manual loop keeps its own level and plays only once.
+Use fog of war to conceal areas from players. Mist is only a visual effect.
+
+**Effect-free areas.** In Effects choose Effect-free areas and mark roofs or rooms with a rectangle or brush.
+Only the GM sees the turquoise shading while editing. Restore effects with the eraser or undo a step with Ctrl+Z (⌘Z on Mac).
+Select the hand to preview. All scenes on this map share the same exclusions. They hide all visual effects including portals.
+Fog of war and sound are independent.
+
+**Import a YouTube map.** Choose YouTube in the Maps sidebar. Paste a video link and set a start time
+and loop length in seconds (5–120, default 30). Playlist and timestamp parameters are ignored.
+The importer reads an extra second for a crossfade and shortens the loop near the end of the video.
+The result is a silent local WebM in the maps folder (up to 1080p, 30 fps), playable offline.
+Use videos you have permission to download. Check redistribution rights before publishing a map.
+
+Install current yt-dlp and FFmpeg with libvpx-vp9 and xfade on PATH and restart the app.
+On macOS the app also checks /opt/homebrew/bin and /usr/local/bin. Private videos and live streams
+are unsupported. YouTube changes may require updating yt-dlp.
+
+Drop a local MP4 or WebM file onto Maps or Backgrounds. Videos loop silently by default. Once a video is on screen,
+use its controls in the Player display panel to pause, resume, restart or change the volume. Sound plays once from
+the control window. Choose a fixed camera for maps so that the grid, pins, tokens and fog stay aligned. Scenes
+remember the file. Publishing an adventure includes its video files, so check sizes and sharing rights first.
+
+Images and videos from map folders also appear in Files. The toolbar has two rows: the top one picks a
 section — Fog, Players' view, Grid, Tokens, Pins — and the row under it holds that section's tools and settings (the
 hand that moves the map is in every section; space or the middle button work too).
 
@@ -1114,6 +1151,11 @@ adventures are tied to your author key, made on the first publish. Settings → 
 words** — write them down on paper, and "Restore by words…" brings the same key back on another computer or after a
 reinstall (the key can also be saved to a file and loaded). Until the key is kept somewhere, a plate after a publish
 reminds you ("Show recovery words…", "Save the key to a file…", "It's saved already", "Later" — for three days). The repository service lives in `server/` (Helm chart included).
+
+
+Publishing excludes party folder contents, player character cards and their portraits.
+It removes party tokens and combatants, along with player references in scenes, map pins and prepared encounters.
+Review notes, covers and handouts manually. Exporting a local `.sgpack` file keeps player characters.
 
 ## Role-playing systems
 

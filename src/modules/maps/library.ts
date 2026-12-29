@@ -1,6 +1,6 @@
-// Список карт: картинки из папок maps/карты (на любой глубине) и всё, что уже открывали как карту.
+// Список карт: картинки и видео из папок maps/карты (на любой глубине) и всё, что уже открывали как карту.
 import { t } from '../../renderer/lib/i18n.svelte';
-import { allFiles, dirname, folderRole, prettyName, type VaultFolder } from '../../shared/vault';
+import { visualFiles, dirname, folderRole, prettyName, type VaultFolder } from '../../shared/vault';
 import { NO_ADVENTURE, placeOrder, placeTitle, visibleIn, type AdventuresState } from '../../shared/adventures';
 import type { MapsState } from './types';
 
@@ -20,7 +20,7 @@ export function mapGroups(tree: VaultFolder, vaultName: string, ms: MapsState, a
   const visit = (f: VaultFolder) => {
     if (f.path && folderRole(f.name) === 'maps') {
       const where = dirname(f.path);
-      const items = allFiles(f, 'image').map((x) => x.path);
+      const items = visualFiles(f).map((x) => x.path);
       items.forEach((p) => seen.add(p));
       if (visibleIn(adv, f.path)) out.push({ key: f.path, title: placeTitle(adv, where, vaultName), order: placeOrder(adv, where), items });
       return;

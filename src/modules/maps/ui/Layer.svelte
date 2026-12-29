@@ -13,7 +13,7 @@
   {#if ms.current}
     {@const data = dataOf(ms, ms.current)}
     <div class="map" transition:fade|global={{ duration: 500 }}>
-      <PlayerMap path={ms.current} {data} tokens={tokenViews(data.tokens, app.initiative).filter((t) => !t.hidden)} pinSize={ms.pinSize} />
+      <PlayerMap path={ms.current} clock={ms.video} {data} tokens={tokenViews(data.tokens, app.initiative).filter((t) => !t.hidden)} pinSize={ms.pinSize} />
     </div>
   {/if}
 {/key}
@@ -22,6 +22,7 @@
   .map {
     position: absolute;
     inset: 0;
+    overflow: hidden;
     background: #000;
   }
 </style>

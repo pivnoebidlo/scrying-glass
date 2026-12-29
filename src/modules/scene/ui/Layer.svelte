@@ -2,7 +2,8 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
-  import { vaultUrl } from '../../../shared/vault';
+  import { playback } from '../../../renderer/lib/playback';
+  import { vaultUrl, isVideo } from '../../../shared/vault';
 
   let { ms, app }: ModuleProps<'scene'> = $props();
 
@@ -14,11 +15,14 @@
   {#if ms.background}
     <!-- |global: переход должен срабатывать и когда блок пересоздаётся из-за смены картинки ({#key}). -->
     <div class="bg" transition:fade|global={{ duration: 600 }}>
-      {#if ms.fit === 'contain'}
-        <!-- Поля вокруг вписанной картинки заполняются её размытой копией. -->
-        <img class="fill" src={vaultUrl(ms.background)} alt="" />
+      {#if isVideo(ms.background)}
+        <video class="main" class:cover={ms.fit === 'cover'} src={vaultUrl(ms.background)} muted loop playsinline use:playback={ms.video}></video>
+      {:else}
+        {#if ms.fit === 'contain'}
+          <img class="fill" src={vaultUrl(ms.background)} alt="" />
+        {/if}
+        <img class="main" class:cover={ms.fit === 'cover'} src={vaultUrl(ms.background)} alt="" />
       {/if}
-      <img class="main" class:cover={ms.fit === 'cover'} src={vaultUrl(ms.background)} alt="" />
     </div>
   {/if}
 {/key}
@@ -33,7 +37,7 @@
   .bg {
     overflow: hidden;
   }
-  img {
+  img, video {
     position: absolute;
     inset: 0;
     width: 100%;

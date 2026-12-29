@@ -39,5 +39,6 @@ export interface MusicState {
 
   ambience: AmbientLoop[];
   ambiencePlaying: boolean;
+  weatherMuted?: boolean;
   ambienceVolume: number; // общий множитель 0..1
 }

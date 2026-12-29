@@ -45,7 +45,7 @@
   // Порядок плиток — общий с вкладками («Персонажи», «Фоны», «Раздатка»): группа — путь папки. Записки
   // (раздатка из «Инструментов») — плитками вместе с картинками.
   const images = $derived(
-    folder ? applyOrder(folder.files.filter((f) => f.kind === 'image' || f.kind === 'note' || f.kind === 'sketch'), (f) => f.path, app.order.groups[folder.path]) : []
+    folder ? applyOrder(folder.files.filter((f) => f.kind === 'image' || f.kind === 'video' || f.kind === 'note' || f.kind === 'sketch'), (f) => f.path, app.order.groups[folder.path]) : []
   );
 
   // Карточки (*.json) этой папки — их знает бестиарий, дерево хранилища показывает только картинки и музыку.
@@ -179,7 +179,7 @@
 
     {#if images.length}
       <div class="images-head">
-        <h3>{images.some((f) => f.kind === 'note' || f.kind === 'sketch') ? t('vault.imagesAndNotes') : t('vault.images')} <span class="faint">{images.length}</span></h3>
+        <h3>{images.some(f => f.kind === 'video') ? t('vault.visuals') : images.some((f) => f.kind === 'note' || f.kind === 'sketch') ? t('vault.imagesAndNotes') : t('vault.images')} <span class="faint">{images.length}</span></h3>
         <ThumbSize grid="files" />
       </div>
       <p class="faint hint">

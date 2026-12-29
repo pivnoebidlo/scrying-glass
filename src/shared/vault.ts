@@ -6,14 +6,18 @@ import type { ContentManifest } from './content';
 // Здесь только типы и чистые функции: модуль используется и ядром, и окнами.
 
 export const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+export const VIDEO_EXT = ['.mp4', '.webm'];
+export const isVideo = (path: string) => VIDEO_EXT.includes(extOf(path));
 export const AUDIO_EXT = ['.mp3', '.ogg', '.wav', '.flac', '.m4a'];
-// What a folder of a role takes when files are dropped or pasted into it: music — sounds, the rest — pictures.
+// Files accepted when dropping or pasting into a role folder.
 export const extOf = (name: string) => name.slice(name.lastIndexOf('.')).toLowerCase();
-export const roleAccepts = (role: FolderRole, name: string) => (role === 'music' ? AUDIO_EXT : role === 'journal' ? ['.pdf'] : IMAGE_EXT).includes(extOf(name));
+export const roleAccepts = (role: FolderRole, name: string) =>
+  ((role === 'maps' || role === 'backgrounds') && isVideo(name)) ||
+  (role === 'music' ? AUDIO_EXT : role === 'journal' ? ['.pdf'] : IMAGE_EXT).includes(extOf(name));
 
 // note — записка, сделанная в приложении («….note.json», см. shared/notes.ts); sketch — a canvas («….sketch.json», shared/sketch.ts); entry — запись справочника (.md в папках справочника,
 // см. shared/compendium.ts); page — заметка журнала (.md в папках журнала, см. shared/journal.ts).
-export type FileKind = 'image' | 'audio' | 'note' | 'sketch' | 'entry' | 'page' | 'pdf';
+export type FileKind = 'image' | 'video' | 'audio' | 'note' | 'sketch' | 'entry' | 'page' | 'pdf';
 // PDF files: only in journal folders (the GM's books and adventures, read during the game).
 export const PDF = /\.pdf$/i;
 
@@ -132,6 +136,7 @@ export function fileKind(name: string): FileKind | null {
   if (name.toLowerCase().endsWith('.sketch.json')) return 'sketch';
   const ext = extname(name);
   if (IMAGE_EXT.includes(ext)) return 'image';
+  if (VIDEO_EXT.includes(ext)) return 'video';
   if (AUDIO_EXT.includes(ext)) return 'audio';
   return null;
 }
@@ -201,6 +206,8 @@ export function findFolder(root: VaultFolder, path: string): VaultFolder | null 
 }
 
 // Все файлы папки, включая вложенные.
+export const visualFiles = (folder: VaultFolder) => allFiles(folder).filter(f => f.kind === 'image' || f.kind === 'video');
+
 export function allFiles(folder: VaultFolder, kind?: FileKind): VaultFile[] {
   const out: VaultFile[] = [];
   walk(folder, (f) => out.push(...(kind ? f.files.filter((x) => x.kind === kind) : f.files)));

@@ -3,13 +3,15 @@
 <script lang="ts">
   import { t } from '../../../renderer/lib/i18n.svelte';
   import RoleFolderNames from '../../../renderer/lib/RoleFolderNames.svelte';
-  import { Eye, EyeOff, Map, MoreHorizontal, Pencil, Trash2 } from '@lucide/svelte';
+  import { isVideo } from '../../../shared/vault';
+  import { Film, Eye, EyeOff, Map, MoreHorizontal, Pencil, Trash2 } from '@lucide/svelte';
   import ContextMenu, { menuAt, type MenuItem } from '../../../renderer/lib/ContextMenu.svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { openTab } from '../../../renderer/lib/nav';
   import { dispatch } from '../../../renderer/lib/store.svelte';
   import { mapGroups, mapName } from '../library';
   import { ui } from './ui.svelte';
+  import YouTubeMap from './YouTubeMap.svelte';
   import PasteButton from '../../../renderer/lib/PasteButton.svelte';
   import { sortable } from '../../../renderer/lib/sortable';
 
@@ -43,7 +45,7 @@
 
 <div class="list">
   <!-- Без ⌘V: боковая панель карт может быть открыта рядом с чужой вкладкой, где ⌘V значит своё. -->
-  <div class="tools"><PasteButton {app} role="maps" hotkey={false} /></div>
+  <div class="tools"><PasteButton {app} role="maps" hotkey={false} /><YouTubeMap {select} /></div>
   {#each groups as g (g.key)}
     <div class="group faint" title={g.key}>{g.title}</div>
     {#each g.items as p (p)}
@@ -68,7 +70,7 @@
           />
         {:else}
           <button class="main" data-nav title={t('maps.renameHint', { path: p })} onclick={() => select(p)} ondblclick={() => (renaming = p)}>
-            <Map size={14} />
+            {#if isVideo(p)}<Film size={14} />{:else}<Map size={14} />{/if}
             <span class="name">{mapName(p)}</span>
           </button>
         {/if}
@@ -97,6 +99,8 @@
     padding: 0 6px 10px;
   }
   .tools {
+    gap: 4px;
+    flex-wrap: wrap;
     display: flex;
     padding: 4px 2px 0;
   }

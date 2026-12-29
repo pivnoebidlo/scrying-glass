@@ -64,8 +64,9 @@ export interface LibraryCard {
 
 // Файлы папки (пути от неё), без скрытых; без музыки, если music = false; without PDFs if pdf = false (the
 // repository: books in a journal are seldom the GM's to share).
-export const folderFiles = (dir: string, music: boolean, pdf = true) =>
+export const folderFiles = (dir: string, music: boolean, pdf = true, exclude?: (rel: string) => boolean) =>
   walkFolder(dir, (rel, isDir) => {
+    if (exclude?.(rel)) return true;
     const ext = path.extname(rel).toLowerCase();
     return !isDir && ((!music && AUDIO_EXT.includes(ext)) || (!pdf && ext === '.pdf'));
   });
@@ -111,11 +112,11 @@ function freeName(rel: string, taken: Set<string>): string {
 
 export async function writePack(
   out: string,
-  p: { folder: string; manifest: PackManifest; slices: PackSlices; library: LibraryCard[]; pdf?: boolean; shrink?: Shrink },
+  p: { folder: string; manifest: PackManifest; slices: PackSlices; library: LibraryCard[]; pdf?: boolean; shrink?: Shrink; exclude?: (rel: string) => boolean },
   onProgress?: (done: number, total: number) => void,
 ) {
   const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2));
-  const files = folderFiles(p.folder, p.manifest.music, p.pdf);
+  const files = folderFiles(p.folder, p.manifest.music, p.pdf, p.exclude);
   // Lighter pictures (publishing): a renamed one is renamed in the state and in the folder's text files too.
   const names = new Map<string, string>();
   const swapped = new Map<string, { abs: string; rel: string }>();
@@ -140,7 +141,11 @@ export async function writePack(
     for (const img of c.images) entries.push({ name: `library/${img.rel}`, abs: img.abs });
   }
   // Папки — тоже (пустые стандартные папки приключения должны вернуться).
-  for (const d of folderDirs(p.folder)) entries.push({ name: `files/${p.manifest.name}/${d}/`, data: new Uint8Array(0) });
+  for (const d of folderDirs(p.folder)) {
+    // Keep an empty party folder for the next GM, without named subfolders.
+    if (p.exclude?.(path.posix.dirname(d))) continue;
+    entries.push({ name: `files/${p.manifest.name}/${d}/`, data: new Uint8Array(0) });
+  }
   for (const f of files) {
     const small = swapped.get(f.rel);
     const name = `files/${p.manifest.name}/${small?.rel ?? f.rel}`;

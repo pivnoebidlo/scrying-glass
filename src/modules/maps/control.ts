@@ -1,6 +1,7 @@
 // Карты в окне управления: список, редактор тумана и обзора, кнопка «картой» на картинках.
 import { Map } from '@lucide/svelte';
 import { t } from '../../renderer/lib/i18n.svelte';
+import VideoAudio from '../../renderer/lib/VideoAudio.svelte';
 import { defineControl } from '../../renderer/lib/contrib';
 import { inTray } from '../scenes/tray';
 import { dispatch } from '../../renderer/lib/store.svelte';
@@ -21,6 +22,7 @@ export default defineControl({
   view: Editor,
   sidebar: Sidebar,
   screen: OnScreen,
+  background: VideoAudio,
   screenEmpty: (app) => (app.maps.current || inTray(app, 'map') ? null : t('empty.none')),
   settings: Settings,
   imageActions: [

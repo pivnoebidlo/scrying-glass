@@ -1,15 +1,21 @@
 <!-- Одна карта на экране игроков: туман непрозрачный, при смене обзора вид плавно переезжает. -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { vaultUrl } from '../../../shared/vault';
-  import { buildFog, coverPicture, shownCovers, drawMap, drawPins, fitCanvas, fitView, fogCanvas, loadImage, type LoadedImage } from '../render';
+  import WeatherLayer from './WeatherLayer.svelte';
+  import { weatherLayers, weatherOf } from '../weather';
+  import MapVideo from './MapVideo.svelte';
+  import { vaultUrl, isVideo } from '../../../shared/vault';
+  import { effectMaskCanvas, buildFog, coverPicture, shownCovers, drawMap, drawPins, fitCanvas, fitView, fogCanvas, loadImage, type LoadedImage } from '../render';
   import { drawTokens, tokenCell, type TokenView } from '../tokens';
   import type { MapData, MapView } from '../types';
 
-  let { path, data, tokens = [], pinSize = 1 }: { path: string; data: MapData; tokens?: TokenView[]; pinSize?: number } = $props();
+  let { path, clock, data, tokens = [], pinSize = 1 }: { path: string; clock?: import('../../../shared/video').Playback; data: MapData; tokens?: TokenView[]; pinSize?: number } = $props();
 
   let canvas: HTMLCanvasElement;
+  let weatherBase = $state<HTMLImageElement>();
+  const effects = $derived(weatherLayers(weatherOf(data.weather)));
   let img = $state.raw<LoadedImage | null>(null);
+  const mask = $derived(img && data.effectMask?.length ? effectMaskCanvas(img, data.effectMask) : undefined);
   let fog: HTMLCanvasElement | null = null;
   // Обзор, который сейчас на экране (во время перехода — промежуточный).
   let shown: MapView | null = null;
@@ -17,6 +23,7 @@
   let finish: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => {
+    if (isVideo(path)) return;
     const src = vaultUrl(path);
     let cancelled = false;
     loadImage(src).then((i) => !cancelled && (img = i), () => {});
@@ -29,6 +36,7 @@
     const ctx = canvas.getContext('2d')!;
     const xf = fitView(shown, img, canvas.width, canvas.height);
     drawMap(ctx, img, fog, xf, {
+      weatherBase,
       fogAlpha: 1,
       fogBlur: Math.max(canvas.width, canvas.height) * 0.006,
       grid: data.grid,
@@ -59,6 +67,7 @@
 
   // Сетка и метки перерисовываются сразу.
   $effect(() => {
+    void weatherBase;
     void data.grid;
     void data.covers;
     void data.pins;
@@ -116,6 +125,12 @@
   });
 </script>
 
+{#if isVideo(path)}
+  <MapVideo {path} {clock} ready={i => (img = i)} />
+{/if}
+{#if img && effects.some(e => e.strength > 0)}
+  <WeatherLayer image={img.el} {effects} {mask} bind:base={weatherBase} />
+{/if}
 <canvas bind:this={canvas}></canvas>
 
 <style>

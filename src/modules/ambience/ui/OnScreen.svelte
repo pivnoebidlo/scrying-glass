@@ -10,11 +10,13 @@
   import { visibleIn } from '../../../shared/adventures';
   import { builtinSoundOptions } from '../../../shared/sounds';
   import TrayChips from '../../scenes/ui/TrayChips.svelte';
+  import { ambienceMix } from '../../music/ambienceMix';
   import { live } from '../../music/ui/playback.svelte';
   import { builtin, loadBuiltin } from '../../sounds/ui/builtin.svelte';
 
   let { app }: ModuleProps<'ambience'> = $props();
   const ms = $derived(app.music);
+  const mix = $derived(ambienceMix(ms, app.maps));
 
   // A click on a tray chip adds the loop (and turns the ambience on) or takes it away.
   function toggleLoop(path: string) {
@@ -46,17 +48,17 @@
   hint={t('music.ambienceHint')}
 />
 
-{#if ms.ambience.length}
+{#if mix.loops.length}
   <div class="ambience">
     <button
       class="icon-btn"
-      class:active={ms.ambiencePlaying}
-      title={ms.ambiencePlaying ? t('music.muteAmbience') : t('music.playAmbience')}
+      class:active={mix.playing}
+      title={mix.playing ? t('music.muteAmbience') : t('music.playAmbience')}
       onclick={() => dispatch('music', 'toggleAmbience')}
     >
       <Wind size={15} />
     </button>
-    <span class="label">{t('music.ambienceN', { count: ms.ambience.length })}</span>
+    <span class="label">{t('music.ambienceN', { count: mix.loops.length })}</span>
     <Slider
       value={live.ambienceVolume ?? ms.ambienceVolume}
       title={t('music.ambienceVolume')}

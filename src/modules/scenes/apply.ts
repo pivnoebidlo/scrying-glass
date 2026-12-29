@@ -3,6 +3,7 @@ import { t } from '../../renderer/lib/i18n.svelte';
 import { dispatch } from '../../renderer/lib/store.svelte';
 import type { AppState } from '../../shared/types';
 import { allFiles, fileKind, isLibraryAsset, prettyName, trackName } from '../../shared/vault';
+import { weatherLayers, weatherOf } from '../maps/weather';
 import { playlistTitle } from '../music/ui/playlists';
 import type { Part, Scene, SceneContent } from './types';
 import { leftovers, shown, type Tray } from './tray';
@@ -14,7 +15,9 @@ import { CARD_HANDOUT } from '../handouts/types';
 export function capture(app: AppState): SceneContent {
   return {
     background: { path: app.scene.background, fit: app.scene.fit },
-    map: { path: app.maps.current },
+    map: app.maps.current
+      ? { path: app.maps.current, weather: weatherOf(app.maps.maps[app.maps.current]?.weather) }
+      : { path: null },
     portraits: { paths: [...app.portraits.onScreen] },
     handout: { path: app.handouts.current?.startsWith(ROLL_RESULT) || app.handouts.current?.startsWith(CARD_HANDOUT) ? null : app.handouts.current },
     music: { playlist: app.music.playing ? app.music.playlist : null, shuffle: app.music.shuffle },
@@ -93,7 +96,7 @@ export async function activate(app: AppState, sc: Scene) {
   if (on('background')) jobs.push(dispatch('scene', 'set', { path: ok(sc.background.path), fit: sc.background.fit }));
   if (on('map')) {
     const p = ok(sc.map.path);
-    jobs.push(p ? dispatch('maps', 'show', { path: p }) : dispatch('maps', 'clear'));
+    jobs.push(p ? dispatch('maps', 'show', { path: p, weather: sc.map.weather }) : dispatch('maps', 'clear'));
   }
   if (on('portraits')) jobs.push(dispatch('portraits', 'setOnScreen', { paths: sc.portraits.paths.filter((p) => exists.has(p) || isLibraryAsset(p)) }));
   if (on('handout')) jobs.push(dispatch('handouts', 'set', { path: ok(sc.handout.path) }));
@@ -121,8 +124,19 @@ export function describe(app: AppState, sc: Scene, part: Part): string {
   switch (part) {
     case 'background':
       return sc.background.path ? `${prettyName(sc.background.path)} · ${sc.background.fit === 'cover' ? t('scenes.fill') : t('scenes.fit')}` : t('scenes.noBackground');
-    case 'map':
-      return sc.map.path ? prettyName(sc.map.path) : t('scenes.noMap');
+    case 'map': {
+      if (!sc.map.path) return t('scenes.noMap');
+      const name = prettyName(sc.map.path);
+      if (!sc.map.weather) return name;
+      const effects = weatherLayers(weatherOf(sc.map.weather));
+      const kinds = new Set(effects.map(e => e.kind));
+      const labels = [...kinds].map(kind => {
+        const label = t(`maps.weather.${kind}`);
+        const count = effects.filter(e => e.kind === kind).length;
+        return count > 1 ? `${label} × ${count}` : label;
+      });
+      return name + ' · ' + (labels.join(' + ') || t('maps.weather.clear'));
+    }
     case 'portraits':
       return sc.portraits.paths.length
         ? sc.portraits.paths.map((p) => app.portraits.names[p] ?? prettyName(p)).join(', ')

@@ -16,7 +16,8 @@ export interface Scene {
   include: Record<Part, boolean>;
   // null — «убрать»: без фона, без карты, музыка выключена.
   background: { path: string | null; fit: Fit };
-  map: { path: string | null };
+  // Older scenes without a snapshot keep the map's current weather.
+  map: { path: string | null; weather?: import('../maps/weather').Weather };
   portraits: { paths: string[] };
   handout: { path: string | null };
   music: { playlist: string | null; shuffle: boolean };

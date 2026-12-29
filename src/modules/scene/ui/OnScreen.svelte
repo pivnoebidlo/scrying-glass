@@ -3,6 +3,7 @@
   import { t } from '../../../renderer/lib/i18n.svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { dispatch } from '../../../renderer/lib/store.svelte';
+  import VideoControls from '../../../renderer/lib/VideoControls.svelte';
   import Tray from '../../scenes/ui/Tray.svelte';
 
   let { ms, app }: ModuleProps<'scene'> = $props();
@@ -12,11 +13,13 @@
   {app}
   part="background"
   prefer="backgrounds"
+  kinds={['image', 'video']}
   wide
   isOn={(p) => ms.background === p}
   toggle={(p) => (ms.background === p ? dispatch('scene', 'clear') : dispatch('scene', 'show', { path: p }))}
   hint={t('scene.trayHint')}
 >
+  {#if ms.video}<VideoControls module="scene" playback={ms.video} />{/if}
   {#if ms.background}
     <div class="seg" role="radiogroup" aria-label={t('scene.placement')}>
       <button class:active={ms.fit === 'contain'} onclick={() => dispatch('scene', 'setFit', { fit: 'contain' })}>{t('scene.fit')}</button>

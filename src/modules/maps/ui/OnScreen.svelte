@@ -6,6 +6,7 @@
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { openTab } from '../../../renderer/lib/nav';
   import { dispatch } from '../../../renderer/lib/store.svelte';
+  import VideoControls from '../../../renderer/lib/VideoControls.svelte';
   import Tray from '../../scenes/ui/Tray.svelte';
   import { mapName } from '../library';
   import { FULL_VIEW } from '../types';
@@ -26,6 +27,7 @@
   {app}
   part="map"
   prefer="maps"
+  kinds={['image', 'video']}
   wide
   caption={mapName}
   isOn={(p) => ms.current === p}
@@ -33,6 +35,7 @@
   hint={t('maps.trayHint')}
   showLoose={false}
 >
+  {#if ms.video}<VideoControls module="maps" playback={ms.video} />{/if}
   {#if ms.current}
     {@const path = ms.current}
     <div class="row">
