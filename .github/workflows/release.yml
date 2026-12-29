@@ -1,7 +1,7 @@
 # Сборка под все системы. По тегу v* (git tag v0.9.0 && git push origin v0.9.0) — черновик релиза со всеми
 # файлами: его надо проверить и опубликовать на GitHub. Вручную (Actions → Сборка → Run workflow) — только
 # файлы сборки в артефактах запуска, без релиза.
-# v0.120.0 publishes automatically after verifying all eight packages.
+# v0.121.1 publishes automatically after verifying all eight packages.
 name: Build
 
 on:
@@ -66,14 +66,14 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - name: Verify the eight 0.120.0 packages
-        if: github.ref == 'refs/tags/v0.120.0'
+      - name: Verify the eight 0.121.1 packages
+        if: github.ref == 'refs/tags/v0.121.1'
         shell: bash
         run: |
           cd files
-          for file in scrying-glass-0.120.0-mac-{arm64,x64}.{dmg,zip} \
-            scrying-glass-0.120.0-windows-setup.exe scrying-glass-0.120.0-linux-x86_64.AppImage \
-            scrying-glass-0.120.0.x86_64.rpm scrying-glass_0.120.0_amd64.deb
+          for file in scrying-glass-0.121.1-mac-{arm64,x64}.{dmg,zip} \
+            scrying-glass-0.121.1-windows-setup.exe scrying-glass-0.121.1-linux-x86_64.AppImage \
+            scrying-glass-0.121.1.x86_64.rpm scrying-glass_0.121.1_amd64.deb
           do
             test -s "$file" || { echo "Missing or empty package $file"; exit 1; }
           done
@@ -82,8 +82,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" files/* --draft --title "Scrying Glass ${GITHUB_REF_NAME#v}" --generate-notes
-      - name: Publish Map Tactics
-        if: github.ref == 'refs/tags/v0.120.0'
+      - name: Publish LSS and map updates
+        if: github.ref == 'refs/tags/v0.121.1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --notes-file release-notes/0.120.0.md --draft=false --latest
+        run: gh release edit "$GITHUB_REF_NAME" --notes-file release-notes/0.121.1.md --draft=false --latest

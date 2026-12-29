@@ -1,7 +1,7 @@
 import initiative from '../src/modules/initiative/main';
 import { run } from './helpers';
 import { afterEach, expect, it } from 'vitest';
-import { conditionTargets, displayConditionLabels } from '../src/main/lssHealth';
+import { combatRoomTargets, conditionTargets, displayConditionLabels } from '../src/main/lssHealth';
 import { readDetails } from '../src/main/lssSnapshot';
 import type { Combatant } from '../src/modules/initiative/types';
 import { getLang, setLang } from '../src/shared/i18n';
@@ -20,6 +20,17 @@ const member: RoomMember = {
 };
 const hero = { id: 'hero', conditions: ['Испуган', 'Концентрация', 'Истощение'] } as Combatant;
 const targets = { hero: 'm' };
+
+it('keeps HP local outside a confirmed roster and protects linked HP during reconnect', () => {
+  const links = { ...targets, absent: 'missing' };
+  const room = { status: 'live' as const, members: [member], write: true };
+  expect(combatRoomTargets(room, links)).toEqual({ targets, conditionTargets: targets });
+  expect(combatRoomTargets({ ...room, members: [] }, links).targets).toEqual({});
+  expect(combatRoomTargets({ ...room, write: false }, links)).toEqual({ targets: {}, conditionTargets: targets });
+  expect(combatRoomTargets({ ...room, members: [{ ...member, freshness: 'stale' }] }, links).targets).toEqual(targets);
+  expect(combatRoomTargets({ ...room, status: 'retry', members: [] }, links).targets).toEqual(links);
+  expect(combatRoomTargets({ ...room, status: 'idle', members: [] }, links).targets).toEqual({});
+});
 
 it('shows only remote conditions on the strip without deleting local effects', () => {
   setLang('en');

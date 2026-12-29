@@ -1,7 +1,7 @@
 // Ядро: единое состояние, хранилище, сохранение, загрузка модулей, IPC.
 import { makeMapClip } from './youtubeMap';
 import type { ClipResult, MapClip } from '../shared/youtubeMap';
-import { conditionTargets, displayConditionLabels, healthTargets, roomDamage, syncHealth } from './lssHealth';
+import { combatRoomTargets, displayConditionLabels, healthTargets, roomDamage, syncHealth } from './lssHealth';
 import { linkedId, roomCandidate, usesRoomConditions } from '../shared/lssRoom';
 import { initializeRoomWallets, roomCard } from './lssCards';
 import { LssSheetWindows } from './lssSheetWindow';
@@ -120,7 +120,7 @@ const sheetWindow = new LssSheetWindows(() => {
 function combatTargets() {
   const links = state.initiative && lssRoom.view.adventure
     ? healthTargets(state.initiative.combatants, c => combatLink(c.card!)) : {};
-  return { targets: lssRoom.view.write ? links : {}, conditionTargets: conditionTargets(lssRoom.view, links) };
+  return combatRoomTargets(lssRoom.view, links);
 }
 function controlRoom(combat = combatTargets()) {
   return { ...withInspiration(lssRoom.view, state.initiative?.inspiration), ...combat, activity: lssRoom.activity,

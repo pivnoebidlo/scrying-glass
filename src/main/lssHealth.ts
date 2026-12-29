@@ -41,6 +41,11 @@ export function conditionTargets(room: RoomView, links: Record<string, string>) 
   return Object.fromEntries(Object.entries(links).filter(([, id]) => usesRoomConditions(room, id)));
 }
 
+export function combatRoomTargets(room: RoomView, links: Record<string, string>) {
+  const active = conditionTargets(room, links);
+  return { targets: room.write ? active : {}, conditionTargets: active };
+}
+
 // Build a temporary list for the player strip without changing combatants or saved encounters.
 export function displayConditionLabels(
   list: Combatant[], targets: Record<string, string>, members: RoomMember[],
