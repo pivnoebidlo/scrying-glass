@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { WeatherEffect } from '../weather';
-  import { paintWeather } from '../weatherRender';
+  import { darkness, type Feature } from '../tactics';
+  import { paintWeather, paintFields } from '../weatherRender';
 
-  let { image, effects, mask, base = $bindable() }: {
+  let { image, effects, features, mask, base = $bindable() }: {
     image: HTMLImageElement | HTMLVideoElement;
     effects: WeatherEffect[];
+    features: Feature[];
     mask?: HTMLCanvasElement;
     base?: HTMLImageElement;
   } = $props();
 
+  const opaque = $derived(features.some(darkness));
   let host: HTMLDivElement;
   let canvas: HTMLCanvasElement;
 
@@ -34,17 +37,21 @@
       canvas.width = Math.max(1, Math.round(host.clientWidth * ratio));
       canvas.height = Math.max(1, Math.round(host.clientHeight * ratio));
     };
-    const observer = new ResizeObserver(size);
+    const observer = new ResizeObserver(() => {
+      size();
+      if (opaque) paint(performance.now());
+    });
     observer.observe(host);
     size();
     let frame = 0, last = -Infinity;
-    function tick(now: number) {
-      if (now - last >= 32 && canvas.width > 1 && canvas.height > 1) {
+    function paint(now: number) {
+      if (canvas.width > 1 && canvas.height > 1) {
         last = now;
-        const bounds = mask || effects.some(e => e.kind === 'vortex') ? {
+        const bounds = mask || features.length || effects.some(e => e.kind === 'vortex') ? {
           map: image.getBoundingClientRect(), viewport: canvas.getBoundingClientRect(),
         } : undefined;
-        paintWeather(ctx, effects, Date.now() / 1000, bounds);
+        const seconds = Date.now() / 1000;
+        paintWeather(ctx, effects, seconds, bounds);
         if (mask && bounds && bounds.viewport.width && bounds.viewport.height) {
           const { map, viewport } = bounds;
           const sx = canvas.width / viewport.width, sy = canvas.height / viewport.height;
@@ -54,13 +61,22 @@
             map.width * sx, map.height * sy);
           ctx.restore();
         }
+        // A placed spell is independent of the weather exclusion mask.
+        if (features.length && bounds) paintFields(ctx, features, seconds, bounds);
       }
+    }
+    function tick(now: number) {
+      if (now - last >= 32) paint(now);
       frame = requestAnimationFrame(tick);
     }
+    // Keep an opaque field aligned even between animation frames during pan/zoom.
+    const follow = opaque ? new MutationObserver(() => paint(performance.now())) : null;
+    follow?.observe(image, { attributes: true, attributeFilter: ['style'] });
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      follow?.disconnect();
     };
   });
 </script>

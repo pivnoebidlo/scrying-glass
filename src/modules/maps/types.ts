@@ -104,6 +104,7 @@ export interface MapCover {
 }
 
 export interface MapData {
+  tactics?: import('./tactics').Tactics;
   weather?: import('./weather').Weather;
   // Map geometry shared across scenes. 'hide' removes the effects, never the map.
   effectMask?: FogOp[];

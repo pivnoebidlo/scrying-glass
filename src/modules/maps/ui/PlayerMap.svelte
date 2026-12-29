@@ -1,6 +1,8 @@
 <!-- Одна карта на экране игроков: туман непрозрачный, при смене обзора вид плавно переезжает. -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { field, tokenMotion, solid, rayLimit, lengthInCells } from '../tactics';
+  import { drawTactics } from '../tacticalRender';
   import WeatherLayer from './WeatherLayer.svelte';
   import { weatherLayers, weatherOf } from '../weather';
   import MapVideo from './MapVideo.svelte';
@@ -13,6 +15,7 @@
 
   let canvas: HTMLCanvasElement;
   let weatherBase = $state<HTMLImageElement>();
+  const zones = $derived(data?.tactics?.features?.filter(field) ?? []);
   const effects = $derived(weatherLayers(weatherOf(data.weather)));
   let img = $state.raw<LoadedImage | null>(null);
   const mask = $derived(img && data.effectMask?.length ? effectMaskCanvas(img, data.effectMask) : undefined);
@@ -30,11 +33,60 @@
     return () => (cancelled = true);
   });
 
+  // Visibility follows committed positions. A hidden start or destination must
+  // never create a visible path through a revealed stretch of the map.
+  function visible(t: TokenView) {
+    if (!img || !fog) return false;
+    if (data.fog.ops.length || data.fog.base === 'hidden') {
+      const x = Math.min(fog.width - 1, Math.floor(t.x * fog.width));
+      const y = Math.min(fog.height - 1, Math.floor(t.y * fog.height));
+      if (fog.getContext('2d')!.getImageData(x, y, 1, 1).data[3]) return false;
+    }
+    const config = data.tactics;
+    if (!config?.vision || t.side === 'party') return true;
+    const walls = config.features?.filter(solid) ?? [];
+    const size = img;
+    return tokens.some(p => !p.hidden && p.side === 'party'
+      && lengthInCells({ a: p, b: t }, size, data.grid.cells) <= (config.range ?? 6)
+      && rayLimit(p, t.x - p.x, t.y - p.y, 1, walls) === 1);
+  }
+
+  let moving: TokenView[] = [];
+  let destination: TokenView[] = [];
+  let end = 0;
+  $effect(() => {
+    const target = tokens.filter(t => !t.hidden);
+    const now = performance.now();
+    const changed = target.some((t, i) => {
+      const prev = destination[i];
+      return !prev || t.id !== prev.id || t.x !== prev.x || t.y !== prev.y;
+    });
+    if (changed) end = now + 320;
+    destination = target;
+    const motion = data.tactics?.instant || document.hidden || now >= end ? null
+      : tokenMotion(moving, target, data.tactics?.features, visible);
+    if (!motion) {
+      moving = target;
+      untrack(draw);
+      return;
+    }
+    const duration = end - now;
+    let frame = requestAnimationFrame(step);
+    function step(time: number) {
+      const k = Math.max(0, Math.min(1, (time - now) / duration));
+      moving = k === 1 ? target : motion!(k);
+      draw();
+      if (k < 1) frame = requestAnimationFrame(step);
+    }
+    return () => cancelAnimationFrame(frame);
+  });
+
   function draw() {
     if (!img || !fog || !shown || !canvas) return;
     fitCanvas(canvas);
     const ctx = canvas.getContext('2d')!;
     const xf = fitView(shown, img, canvas.width, canvas.height);
+    const i = img;
     drawMap(ctx, img, fog, xf, {
       weatherBase,
       fogAlpha: 1,
@@ -46,7 +98,8 @@
         return pic ? [{ img: pic, area: cv.area, alpha: 1 }] : [];
       }),
       // Жетоны под туманом: в неоткрытой части их не видно.
-      underFog: (c) => img && drawTokens(c, tokens, img, xf, { cell: tokenCell(data, img.w), onload: draw }),
+      underFog: (c) => drawTactics(c, i, xf, data.grid.cells, data.tactics, tokens,
+        () => drawTokens(c, moving, i, xf, { cell: tokenCell(data, i.w), onload: draw })),
     });
     // Метки, которые мастер показал, — поверх тумана: место игрокам уже известно.
     const r = Math.min(canvas.width, canvas.height) * 0.016 * pinSize;
@@ -71,7 +124,7 @@
     void data.grid;
     void data.covers;
     void data.pins;
-    void tokens;
+    void data.tactics;
     void data.tokenScale;
     void pinSize;
     untrack(draw);
@@ -86,7 +139,7 @@
       clearTimeout(finish);
       const from = shown;
       // Окно не видно (например, перекрыто): анимировать незачем, requestAnimationFrame всё равно стоит.
-      if (!from || document.visibilityState === 'hidden') {
+      if (!from || (from.x === target.x && from.y === target.y && from.w === target.w && from.h === target.h) || document.visibilityState === 'hidden') {
         shown = target;
         draw();
         return;
@@ -128,8 +181,8 @@
 {#if isVideo(path)}
   <MapVideo {path} {clock} ready={i => (img = i)} />
 {/if}
-{#if img && effects.some(e => e.strength > 0)}
-  <WeatherLayer image={img.el} {effects} {mask} bind:base={weatherBase} />
+{#if img && (zones.length || effects.some(e => e.strength > 0))}
+  <WeatherLayer image={img.el} {effects} {mask} features={zones} bind:base={weatherBase} />
 {/if}
 <canvas bind:this={canvas}></canvas>
 

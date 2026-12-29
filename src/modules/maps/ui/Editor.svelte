@@ -4,11 +4,13 @@
   import { t } from '../../../renderer/lib/i18n.svelte';
   import RoleFolderNames from '../../../renderer/lib/RoleFolderNames.svelte';
   import { untrack } from 'svelte';
-  import { Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
+  import { Ruler, Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { mapDisplay } from '../../../renderer/lib/nav';
   import Slider from '../../../renderer/lib/Slider.svelte';
   import { dispatch } from '../../../renderer/lib/store.svelte';
+  import { POISON_COLOR, boxRatio, rectangleArea, fieldAt, moveField, lengthInCells, field, fields, tacticalTools, squareArea, hit as findFeature, distance, pixel, type Edit, type Feature, type Tactic, type Point } from '../tactics';
+  import { drawTactics } from '../tacticalRender';
   import WeatherLayer from './WeatherLayer.svelte';
   import { weatherLayers, weatherOf, WEATHER, MAX_PORTALS, portalKey, type WeatherEffect, type WeatherKind } from '../weather';
   import MapVideo from './MapVideo.svelte';
@@ -49,6 +51,7 @@
     { id: 'fog', icon: Cloud },
     { id: 'view', icon: ScanEye },
     { id: 'grid', icon: Grid3x3 },
+    { id: 'tactics', icon: Ruler },
     { id: 'tokens', icon: UsersRound },
     { id: 'pins', icon: MapPin },
     { id: 'covers', icon: House },
@@ -58,13 +61,16 @@
   const tabs = $derived(TABS.filter(tb => tb.id !== 'covers' || !!data?.covers?.length));
   const icons = { clear: Sun, rain: CloudRain, snow: Snowflake, mist: CloudFog, storm: CloudLightning, sandstorm: Wind, leaves: Leaf, embers: Flame, fireflies: Sparkles, vortex: Orbit };
   const weather = $derived(weatherOf(data?.weather));
+  const features = $derived(data?.tactics?.features ?? []);
+  const zones = $derived(features.filter(field));
   const effects = $derived(weatherLayers(weather));
   const portals = $derived(effects.filter(e => e.kind === 'vortex'));
-  const masking = $derived(ui.tab === 'weather' && ui.tool !== 'pan');
+  const localEffects = $derived(ui.tab === 'weather' && ui.tool === 'drawTactic');
+  const masking = $derived(ui.tab === 'weather' && ui.tool !== 'pan' && !localEffects);
   let placing = $state<string | null>(null);
-  const placingVortex = $derived(placing && ui.tab === 'weather' && !masking);
+  const placingVortex = $derived(placing && ui.tab === 'weather' && ui.tool === 'pan');
   $effect(() => {
-    if (ui.tab !== 'weather' || masking || (placing && placing !== '+' && !portals.some(p => portalKey(p) === placing))) placing = null;
+    if (ui.tab !== 'weather' || ui.tool !== 'pan' || (placing && placing !== '+' && !portals.some(p => portalKey(p) === placing))) placing = null;
   });
   function place(id: string) {
     ui.tool = 'pan';
@@ -90,6 +96,7 @@
     ],
     view: [PAN, { id: 'view', icon: Move }],
     grid: [PAN, { id: 'grid', icon: Move3d }],
+    tactics: [PAN, { id: 'drawTactic', icon: Ruler }],
     tokens: [PAN, { id: 'token', icon: CircleUserRound }],
     pins: [PAN, { id: 'pin', icon: MapPinPlus }],
     weather: [PAN],
@@ -97,7 +104,7 @@
   };
   // The tool a section starts with; the fog remembers the last one.
   let fogTool: Tool = 'reveal';
-  const START: Record<Exclude<Tab, 'fog'>, Tool> = { view: 'view', grid: 'pan', tokens: 'token', pins: 'pin', covers: 'cover', weather: 'pan' };
+  const START: Record<Exclude<Tab, 'fog'>, Tool> = { tactics: 'drawTactic', view: 'view', grid: 'pan', tokens: 'token', pins: 'pin', covers: 'cover', weather: 'pan' };
 
   function openTab(tab: Tab) {
     if (ui.tab === 'fog' && ui.tool !== 'pan') fogTool = ui.tool;
@@ -132,9 +139,17 @@
     | { kind: 'view'; sx: number; sy: number; view0: MapView }
     | { kind: 'resize'; handle: Handle; r0: Rect }
     | { kind: 'pin'; id: string; sx: number; sy: number; x0: number; y0: number; moved: boolean }
+    | { kind: 'shiftZone'; start: Point; original: Feature; f: Feature }
+    | { kind: 'tactic'; f: Feature }
     | { kind: 'grid'; sx: number; sy: number; ox: number; oy: number }
     | { kind: 'token'; id: string; sx: number; sy: number; x0: number; y0: number; moved: boolean };
   let drag = $state.raw<Drag | null>(null);
+  let zoneId = $state<string>();
+  let overZone = $state(false);
+  const selectedZone = $derived(localEffects ? zones.find(z => z.id === zoneId) : undefined);
+  const shifted = $derived(drag?.kind === 'shiftZone' ? drag.f : undefined);
+  const shownFeatures = $derived(shifted ? features.map(f => f.id === shifted?.id ? shifted! : f) : features);
+  const animatedZones = $derived(shownFeatures.filter(field));
   // Метка, которую сейчас тащат: её новое место до отпускания мыши.
   let pinPreview: { id: string; x: number; y: number } | null = null;
   let tokenPreview: { id: string; x: number; y: number } | null = null;
@@ -160,6 +175,7 @@
   $effect(() => {
     const p = path;
     img = null;
+    zoneId = undefined;
     fog = null;
     drag = null;
     fitted = false;
@@ -185,9 +201,11 @@
     void data?.view;
     void weatherBase;
     void mask;
+    void selectedZone;
     void masking;
     void ui.tab;
     void portals;
+    void data?.tactics;
     void data?.grid;
     void data?.covers;
     void data?.pins;
@@ -229,6 +247,10 @@
     const ctx = c.getContext('2d')!;
     const tv = tokenPreview;
     const i = img;
+    const { grid } = data;
+    const tactics = shifted ? { ...data.tactics, features: shownFeatures } : data.tactics;
+    const liveTokens = tv ? tokens.map(t => t.id === tv.id ? { ...t, x: tv.x, y: tv.y } : t) : tokens;
+    const preview = drag?.kind === 'tactic' ? drag.f : undefined;
     drawMap(ctx, img, fog, xf, {
       weatherBase,
       fogAlpha: 0.6,
@@ -239,12 +261,12 @@
         const pic = coverPicture(vaultUrl(cv.image), draw);
         return pic ? [{ img: pic, area: cv.area, alpha: ui.tab === 'covers' ? 1 : 0.8 }] : [];
       }),
-      underFog: (c) =>
-        drawTokens(c, tv ? tokens.map((t) => (t.id === tv.id ? { ...t, x: tv.x, y: tv.y } : t)) : tokens, i, xf, {
+      underFog: c => drawTactics(c, i, xf, grid.cells, tactics, liveTokens,
+        () => drawTokens(c, liveTokens, i, xf, {
           cell: tokenCell(live(data), i.w),
           onload: draw,
           master: { selected: ui.token, hover: hoverToken, font: `500 ${11 * dpr()}px -apple-system, system-ui, sans-serif` },
-        }),
+        }), true, localEffects ? 'fields' : ui.tab === 'tactics' ? 'tactics' : undefined, preview, selectedZone?.id),
     });
     if (masking && mask) {
       ctx.save();
@@ -409,6 +431,58 @@
     return best;
   }
 
+  const modes = [...tacticalTools, 'erase'] as const;
+  const zoneModes = [...fields, 'erase'] as const;
+  let zoneMode = $state<typeof zoneModes[number]>('poison');
+  let zoneShape = $state<'circle' | 'square' | 'rectangle'>('circle');
+  let side = $state(3);
+  const sideCells = $derived(Math.min(Math.floor(data?.grid.cells ?? 30), Math.max(1, Math.round(side || 1))));
+  let height = $state(1);
+  const heightCells = $derived(zoneShape === 'rectangle'
+    ? Math.min(Math.max(1, Math.floor((data?.grid.cells ?? 30) * (img ? img.h / img.w : 1))), Math.max(1, Math.round(height || 1)))
+    : sideCells);
+  const editable = $derived(localEffects ? zones : features.filter(f => !field(f)));
+
+  function removeLast() {
+    const last = editable.at(-1);
+    if (last) tactic({ remove: last.id });
+  }
+
+  function boxAt(point: Point) {
+    const grid = data!.grid;
+    const center = grid.on && shapeOf(grid) === 'square' ? snap(point.x, point.y, sideCells, grid, img!, heightCells) : point;
+    const a = endpoint(center, 'poison');
+    return zoneShape === 'rectangle' ? rectangleArea(a, sideCells, heightCells, grid.cells) : squareArea(a, sideCells, grid.cells);
+  }
+  const settings = ['night', 'vision', 'share', 'instant'] as const;
+  let mode = $state<typeof modes[number]>('ruler');
+  let cloudTint = $state(POISON_COLOR);
+  let lightColor = $state('#ffad42');
+  function tactic(op: Edit) {
+    if (path) return dispatch('maps', 'tactics', { path, op });
+  }
+
+  function endpoint(p: Point, kind: Tactic) {
+    const m = { x: Math.max(0, Math.min(1, p.x)), y: Math.max(0, Math.min(1, p.y)) };
+    if (!img || (kind !== 'wall' && kind !== 'door')) return m;
+    let best = m, limit = 9 * dpr() / xf.s;
+    for (const f of features) {
+      if (f.kind !== 'wall' && f.kind !== 'door') continue;
+      for (const q of [f.a, f.b]) {
+        const d = distance(pixel(m, img), pixel(q, img));
+        if (d < limit) { best = q; limit = d; }
+      }
+    }
+    return { ...best };
+  }
+
+  function deleteZone() {
+    if (!selectedZone) return;
+    if (drag?.kind === 'shiftZone') drag = null;
+    tactic({ remove: selectedZone.id });
+    zoneId = undefined;
+  }
+
   function down(e: PointerEvent) {
     if (!img || !fog || !path || !data || !canvas) return;
     // Недописанное название или заметка сохраняются до того, как выбор метки сменится.
@@ -419,6 +493,36 @@
       /* бывает у необычных устройств ввода; рисовать можно и без захвата */
     }
     const p = at(e);
+    if (localEffects && !spaceDown && (e.button === 0 || e.button === 2)) {
+      const m = toMap(p);
+      const erase = zoneMode === 'erase' || e.button === 2;
+      const zone = fieldAt(zones, m, img, 10 * dpr() / xf.s, !erase);
+      zoneId = zone?.id;
+      if (erase) {
+        if (zone) tactic({ remove: zone.id });
+        return;
+      }
+      if (zone) {
+        drag = { kind: 'shiftZone', start: m, original: zone, f: zone };
+        return draw();
+      }
+    }
+    if (ui.tool === 'drawTactic' && e.button === 0 && !spaceDown) {
+      const m = toMap(p);
+      if (m.x < 0 || m.x > 1 || m.y < 0 || m.y > 1) return;
+      const kind = localEffects ? zoneMode : mode;
+      if (kind === 'erase') {
+        const f = findFeature(editable, m, img, 9 * dpr() / xf.s);
+        if (f) tactic({ remove: f.id });
+        return;
+      }
+      const a = endpoint(m, kind);
+      drag = { kind: 'tactic', f: { id: crypto.randomUUID(), kind,
+        ...(localEffects && zoneShape !== 'circle' ? boxAt(m) : { a, b: a }),
+        ...(kind === 'light' ? { color: lightColor } : kind === 'poison' ? { color: cloudTint } : {}) } };
+      draw();
+      return;
+    }
     if (placingVortex && e.button === 0 && !spaceDown) {
       const center = toMap(p);
       if (center.x >= 0 && center.x <= 1 && center.y >= 0 && center.y <= 1) {
@@ -481,6 +585,7 @@
   function move(e: PointerEvent) {
     const p = at(e);
     pointer = p;
+    overZone = !!(localEffects && img && fieldAt(zones, toMap(p), img, 10 * dpr() / xf.s, true));
     hoverToken = drag ? null : (tokenAt(p)?.id ?? null);
     if (!drag) hoverHandle = ui.tool === 'view' && !spaceDown ? handleAt(p) : null;
     if (!drag)
@@ -488,6 +593,23 @@
         !spaceDown &&
         (((ui.tool === 'pin' || ui.tool === 'pan') && !!pinAt(p)) || ((ui.tool === 'token' || ui.tool === 'pan') && !!tokenAt(p)));
     if (!drag || !img || !fog) return draw();
+    if (drag.kind === 'shiftZone' && data) {
+      const { original, start } = drag;
+      const m = toMap(p);
+      let center = { x: original.a.x + m.x - start.x, y: original.a.y + m.y - start.y };
+      const grid = data.grid;
+      if (boxRatio(original) && grid.on && shapeOf(grid) === 'square') {
+        const size = Math.round(lengthInCells(original, img, grid.cells) * 2);
+        center = snap(center.x, center.y, size, grid, img, Math.round(size * boxRatio(original)));
+      }
+      drag = { ...drag, f: moveField(original, center) };
+      return redraw();
+    }
+    if (drag.kind === 'tactic') {
+      const change = boxRatio(drag.f) ? boxAt(toMap(p)) : { b: endpoint(toMap(p), drag.f.kind) };
+      drag = { kind: 'tactic', f: { ...drag.f, ...change } };
+      return draw();
+    }
     if (drag.kind === 'pan') {
       xf = { ...xf, ox: drag.ox + p.x - drag.sx, oy: drag.oy + p.y - drag.sy };
       return redraw();
@@ -537,7 +659,16 @@
     const d = drag;
     drag = null;
     if (!d || !path || !img) return draw();
-    if (d.kind === 'brush') {
+    if (d.kind === 'shiftZone') {
+      if (d.original !== d.f) await tactic({ moveField: d.f.id, center: d.f.a });
+    } else if (d.kind === 'tactic') {
+      const { a, b, kind } = d.f;
+      if (boxRatio(d.f) || distance(pixel(a, img), pixel(b, img)) * xf.s > 4 * dpr()) await tactic({ add: d.f });
+      else if (kind === 'door') {
+        const door = findFeature(features, a, img, 9 * dpr() / xf.s, true);
+        if (door) await tactic({ toggle: door.id });
+      }
+    } else if (d.kind === 'brush') {
       if (d.mask) await maskOp(d.op);
       else await dispatch('maps', 'addFog', { path, op: d.op });
     } else if (d.kind === 'rect') {
@@ -581,6 +712,7 @@
 
   function leave() {
     pointer = null;
+    overZone = false;
     hoverToken = null;
     draw();
   }
@@ -590,7 +722,14 @@
 
   function keydown(e: KeyboardEvent) {
     if (typing(e)) return;
-    if (e.key === 'Escape' && (placing || ui.pin || ui.token)) {
+    if (e.key === 'Escape' && (drag?.kind === 'tactic' || drag?.kind === 'shiftZone' || selectedZone)) {
+      drag = null;
+      zoneId = undefined;
+      draw();
+    } else if (localEffects && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      deleteZone();
+    } else if (e.key === 'Escape' && (placing || ui.pin || ui.token)) {
       placing = null;
       ui.pin = null;
       ui.token = null;
@@ -606,7 +745,8 @@
       spaceDown = true;
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && path) {
       e.preventDefault();
-      if (ui.tab === 'weather') maskOp('undo');
+      if (ui.tab === 'tactics' || localEffects) removeLast();
+      else if (ui.tab === 'weather') maskOp('undo');
       else dispatch('maps', 'undoFog', { path });
     }
   }
@@ -771,7 +911,9 @@
   }
 
   const cursor = $derived(
-    placingVortex && !spaceDown ? 'crosshair' :
+    drag?.kind === 'shiftZone' ? 'grabbing' :
+    localEffects && overZone && !spaceDown && zoneMode !== 'erase' ? 'grab' :
+    (placingVortex || ui.tool === 'drawTactic') && !spaceDown ? 'crosshair' :
     drag?.kind === 'resize'
       ? HANDLE_CURSOR[drag.handle]
       : hoverHandle && !drag
@@ -814,14 +956,38 @@
         <button class="icon-btn" title={t('maps.toTrash')} onclick={() => dispatch('vault', 'trash', { paths: [path] })}><Trash2 size={15} /></button>
       </div>
 
-      <div class="options" class:weather={ui.tab === 'weather'}>
+      <div class="options" class:tactical={ui.tab === 'tactics'} class:weather={ui.tab === 'weather'}>
         <div class="seg">
           {#each TAB_TOOLS[ui.tab] as tool (tool.id)}
             <button class:active={ui.tool === tool.id} disabled={tool.id === 'grid' && !data.grid.on} title={t(`maps.tool.${tool.id}`)} onclick={() => { placing = null; ui.tool = tool.id; }}><tool.icon size={15} /></button>
           {/each}
         </div>
 
-        {#if ui.tab === 'weather'}
+        {#if ui.tab === 'tactics'}
+          <select aria-label={t('maps.tool.drawTactic')} bind:value={mode} onchange={() => ui.tool = 'drawTactic'}>
+            {#each modes as kind}
+              <option value={kind}>{t(`maps.tactics.${kind}`)}</option>
+            {/each}
+          </select>
+          {#if mode === 'light'}
+            <input type="color" aria-label={t('maps.tactics.light')} bind:value={lightColor} />
+          {/if}
+          {#each settings as key}
+            <label><input type="checkbox" checked={!!data.tactics?.[key]}
+              onchange={e => tactic({ settings: { [key]: e.currentTarget.checked } })} />{t(`maps.tactics.${key}`)}</label>
+            {#if key === 'vision' && data.tactics?.vision}
+              <label>{t('maps.tactics.range')} <input type="number" min="1" max="60" value={data.tactics.range ?? 6}
+                onchange={e => tactic({ settings: { range: e.currentTarget.valueAsNumber || 6 } })} /></label>
+            {/if}
+          {/each}
+          <button class="btn" disabled={!editable.length} onclick={removeLast}><Undo2 size={14}/>{t('maps.tactics.last')}</button>
+          <button class="btn" onclick={() => tactic('clearTemplates')}>{t('maps.tactics.clear')}</button>
+          <small>{t(mode === 'erase' ? 'maps.tactics.eraseHint' : 'maps.tactics.hint')}
+            {#if data.tactics?.vision && !tokens.some(t => !t.hidden && t.side === 'party')}
+              <strong>{t('maps.tactics.dark')}</strong>
+            {/if}
+          </small>
+        {:else if ui.tab === 'weather'}
           <div class="seg">
             {#each WEATHER as kind}
               {@const Icon = icons[kind]}
@@ -839,7 +1005,52 @@
             onclick={() => place('+')}><Plus size={14} /> {t(placing === '+' ? 'maps.weather.pick' : 'maps.weather.add')}</button>
           <button class="btn" class:on={masking} aria-pressed={masking}
             onclick={() => ui.tool = masking ? 'pan' : 'hideRect'}><House size={14} /> {t('maps.mask.label')}</button>
-          {#if masking}
+          <button class="btn" class:on={localEffects} aria-pressed={localEffects}
+            onclick={() => { placing = null; ui.tool = localEffects ? 'pan' : 'drawTactic'; }}>
+            <Flame size={14} /> {t('maps.zone.title')}{zones.length ? ' (' + zones.length + ')' : ''}
+          </button>
+          {#if localEffects}
+            <div class="effect-row zones">
+              <select aria-label={t('maps.zone.title')} bind:value={zoneMode}>
+                {#each zoneModes as kind}
+                  <option value={kind}>{t(`maps.tactics.${kind}`)}</option>
+                {/each}
+              </select>
+              {#if zoneMode !== 'erase'}
+                <div class="seg">
+                  <button class:active={zoneShape === 'circle'} onclick={() => zoneShape = 'circle'}>{t('maps.tactics.circle')}</button>
+                  <button class:active={zoneShape === 'square'} onclick={() => zoneShape = 'square'}>{t('maps.zone.square')}</button>
+                  <button class:active={zoneShape === 'rectangle'} onclick={() => zoneShape = 'rectangle'}>{t('maps.zone.rectangle')}</button>
+                </div>
+                {#if zoneShape !== 'circle'}
+                  <label class="opt">{t(zoneShape === 'rectangle' ? 'maps.zone.width' : 'maps.zone.side')}
+                    <input type="number" min="1" max={Math.floor(data.grid.cells)} step="1" value={sideCells}
+                      onchange={e => { side = Math.round(e.currentTarget.valueAsNumber || 1); e.currentTarget.value = String(sideCells); }} />
+                  </label>
+                  {#if zoneShape === 'rectangle'}
+                    <label class="opt">{t('maps.zone.height')}
+                      <input type="number" min="1" step="1" value={heightCells}
+                        onchange={e => { height = Math.round(e.currentTarget.valueAsNumber || 1); e.currentTarget.value = String(heightCells); }} />
+                    </label>
+                  {/if}
+                  <span>{sideCells} × {heightCells}</span>
+                {/if}
+                {#if zoneMode === 'poison'}
+                  <button class="btn" onclick={() => cloudTint = POISON_COLOR}>{t('maps.tactics.venom')}</button>
+                  <button class="btn" onclick={() => cloudTint = '#000000'}>{t('maps.tactics.darkness')}</button>
+                  <input type="color" aria-label={t('maps.tactics.cloudColor')} bind:value={cloudTint} />
+                {/if}
+              {/if}
+              {#if zoneMode === 'poison'}
+                <button class="btn" disabled={selectedZone?.kind !== 'poison'} onclick={() => selectedZone && tactic({ recolorCloud: selectedZone.id, color: cloudTint })}>{t('maps.zone.tint')}</button>
+              {/if}
+              <button class="btn" disabled={!selectedZone} onclick={deleteZone}><Trash2 size={14}/>{t('maps.zone.remove')}</button>
+              <button class="btn" disabled={!zones.length} onclick={removeLast}><Undo2 size={14}/>{t('maps.tactics.last')}</button>
+              <span class="note">{t(zoneMode === 'erase' ? 'maps.tactics.eraseHint' : zoneShape !== 'circle' ? 'maps.zone.place' : 'maps.zone.drag')}
+                {#if zoneMode !== 'erase'}{t('maps.zone.move')}{/if}
+              </span>
+            </div>
+          {:else if masking}
             <div class="effect-row">
               <div class="seg">
                 {#each maskTools as tool}
@@ -998,8 +1209,8 @@
         {#if isVideo(path)}
           <MapVideo {path} clock={shown ? ms.video : undefined} ready={i => (img = i)} failed={() => (failed = true)} />
         {/if}
-        {#if img && effects.some(e => e.strength > 0)}
-          <WeatherLayer image={img.el} {effects} {mask} bind:base={weatherBase} />
+        {#if img && (animatedZones.length || effects.some(e => e.strength > 0))}
+          <WeatherLayer image={img.el} {effects} {mask} features={animatedZones} bind:base={weatherBase} />
         {/if}
       {/key}
       <canvas
@@ -1009,10 +1220,10 @@
         onpointerdown={down}
         onpointermove={move}
         onpointerup={up}
-        onpointercancel={up}
+        onpointercancel={() => { if (drag?.kind === 'tactic' || drag?.kind === 'shiftZone') drag = null; up(); }}
         onpointerleave={leave}
         onwheel={wheel}
-        oncontextmenu={(e) => ui.tool === 'cover' && e.preventDefault()}
+        oncontextmenu={(e) => (ui.tool === 'cover' || localEffects) && e.preventDefault()}
       ></canvas>
       {#if !img || failed}<div class="loading faint">{t(failed ? 'maps.failed' : 'maps.loading')}</div>{/if}
       {#if ui.tab === 'tokens' && ui.tokenList}
@@ -1093,7 +1304,11 @@
     border-top: 1px solid var(--border);
     background: var(--bg-secondary);
   }
-  .options.weather { flex-wrap: wrap; overflow-y: auto; max-height: 32vh; }
+  .tactical label { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+  .zones input[type=number], .tactical input[type=number] { width: 56px; }
+  .tactical small { flex: 0 0 100%; }
+  .tactical strong { color: #ee9944; }
+  .options.tactical, .options.weather { flex-wrap: wrap; overflow-y: auto; max-height: 32vh; }
   .effect-row { display: flex; flex: 0 0 100%; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
   .effect-row strong { width: 130px; font-size: 12px; }
   .weather .slider { width: 90px; }
@@ -1120,6 +1335,7 @@
     color: var(--text-muted);
     cursor: pointer;
   }
+  .zones .seg button { width: auto; padding: 0 9px; font-size: 12px; }
   .seg button:hover {
     color: var(--text-normal);
   }

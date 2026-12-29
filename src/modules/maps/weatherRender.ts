@@ -1,3 +1,4 @@
+import { boxRatio, cloudColor, darkness, type Feature } from './tactics';
 import { drawVortex, type VortexFrame } from './vortex';
 import type { WeatherEffect } from './weather';
 
@@ -247,4 +248,163 @@ function paintEffect(ctx: CanvasRenderingContext2D, weather: WeatherEffect, seco
     ctx.fillRect(0, 0, w, h);
   }
   ctx.restore();
+}
+
+let smoke: HTMLCanvasElement | undefined;
+
+// Drift two seamless clouds through a third shadow layer. Only the smoke
+// changes opacity. The floor underneath is solid, even at the boundary.
+function paintDarkness(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number,
+  box: boolean, seconds: number) {
+  smoke ??= cloudTile(101, 90, 144);
+  ctx.save();
+  ctx.beginPath();
+  if (box) ctx.rect(x-rx, y-ry, 2*rx, 2*ry);
+  else ctx.arc(x, y, rx, 0, Math.PI*2);
+  ctx.clip();
+  ctx.fillStyle = '#020209';
+  ctx.fillRect(x-rx, y-ry, 2*rx, 2*ry);
+  const size = Math.sqrt(rx * ry);
+  const pattern = ctx.createPattern(smoke, 'repeat')!;
+  for (let i = 0; i < 3; i++) {
+    const speed = i === 1 ? -.075 : .048;
+    const scale = size * [2.4, 1.4, 1.9][i]! / smoke.width;
+    pattern.setTransform(new DOMMatrix()
+      .translate(x, y)
+      .rotate(Math.sin(seconds * .36 + i) * 17 + 103 * i)
+      .scale(scale)
+      .translate(wrap(seconds * speed) * 256, -wrap(seconds * (.06 + .02*i)) * 256));
+    ctx.globalAlpha = i === 0 ? .55 : i === 1 ? .35 : .95;
+    if (i === 2) ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = pattern;
+    ctx.fillRect(x-rx, y-ry, 2*rx, 2*ry);
+  }
+  ctx.restore();
+}
+
+function barrier(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, seconds: number) {
+  const d = Math.max(1, Math.min(5, Math.min(rx, ry) * .075));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x-rx, y-ry, rx*2, ry*2);
+  ctx.clip();
+  ctx.strokeStyle = '#e5ccff';
+  ctx.shadowColor = '#ab50ff';
+  ctx.shadowBlur = d*4;
+  ctx.lineWidth = d;
+  ctx.strokeRect(x-rx+d, y-ry+d, 2*(rx-d), 2*(ry-d));
+  ctx.setLineDash([6*d, 3*d]);
+  ctx.lineDashOffset = -seconds * 12*d;
+  ctx.strokeRect(x-rx+3*d, y-ry+3*d, 2*(rx-3*d), 2*(ry-3*d));
+  ctx.restore();
+}
+
+// A small animated texture per effect type, placed in map coordinates and shared by all zones of that type.
+const textures = new Map<string, HTMLCanvasElement>();
+export function paintFields(ctx: CanvasRenderingContext2D, features: Feature[], seconds: number, frame: VortexFrame) {
+  const { map, viewport } = frame;
+  if (!viewport.width || !viewport.height) return;
+  const sx = ctx.canvas.width / viewport.width, sy = ctx.canvas.height / viewport.height;
+  // Keep only one tile per kind even when the colour picker produces many distinct hues.
+  const drawn = new Map<string, string>();
+  // Darkness always occludes other fields regardless of placement order.
+  for (const f of [...features.filter(f => !darkness(f)), ...features.filter(darkness)]) {
+    const { kind, a, b, color: custom } = f;
+    const ratio = boxRatio(f);
+    const box = ratio > 0;
+    if (kind !== 'fire' && kind !== 'poison' && kind !== 'magic') continue;
+    const x = (map.left - viewport.left + map.width * a.x) * sx;
+    const y = (map.top - viewport.top + map.height * a.y) * sy;
+    const r = Math.hypot((b.x - a.x) * map.width, (b.y - a.y) * map.height) * sx;
+    const ry = r * (ratio || 1);
+    if (!(r > 0 && ry > 0) || x+r < 0 || y+ry < 0 || x-r > ctx.canvas.width || y-ry > ctx.canvas.height) continue;
+    if (darkness(f)) {
+      // Stable phase across screens and while dragging, distinct for adjacent clouds.
+      let phase = 0;
+      for (const ch of f.id) phase = (phase * 31 + ch.charCodeAt(0)) % 997;
+      paintDarkness(ctx, x, y, r, ry, box, seconds + phase * 1.73);
+      continue;
+    }
+    let tile = textures.get(kind);
+    if (!tile) {
+      tile = document.createElement('canvas');
+      tile.width = tile.height = 512;
+      textures.set(kind, tile);
+    }
+    const color = kind === 'poison' ? cloudColor(custom) : kind === 'fire' ? '#ff4a08' : '#812bff';
+    const style = box ? 'box' + color : color;
+    if (drawn.get(kind) !== style) {
+      drawn.set(kind, style);
+      const g = tile.getContext('2d')!;
+      const effect = kind === 'poison' ? 'mist' : kind === 'fire' ? 'embers' : 'fireflies';
+      paintWeather(g, [{ kind: effect, wind: .58, strength: .92, mist: false }], seconds);
+      g.save();
+      if (kind === 'poison') {
+        // Tint the animated alpha mask itself so dark colours don't pick up grey mist.
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = color;
+        g.fillRect(0, 0, 512, 512);
+      }
+      const tint = g.createRadialGradient(256, 256, 0, 256, 256, 256);
+      tint.addColorStop(0, color + 'be');
+      tint.addColorStop(.7, color+'76');
+      tint.addColorStop(1, color+'10');
+      g.globalCompositeOperation = kind === 'poison' ? 'source-over' : 'overlay';
+      if (box) {
+        g.fillStyle = color + '88';
+        g.fillRect(0, 0, 512, 512);
+      }
+      g.fillStyle = tint;
+      g.fillRect(0, 0, 512, 512);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = .58 + Math.sin(seconds*3)*.07;
+      g.fillRect(0, 0, 512, 512);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'destination-in';
+      if (kind === 'fire') {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 80; i++) {
+          const phase = (seconds * (1.1 + (i % 7) * .09) + i * .618) % 1;
+          const x = 256 + Math.sin(i * 83) * 142 + Math.sin(seconds * 6 + i) * phase * 25;
+          const y = 320 + Math.cos(i * 29) * 75 - phase * 165;
+          const r = 30 * (1 - phase);
+          g.globalAlpha = .85 * (1 - phase);
+          g.fillStyle = i % 3 ? '#ff5906' : '#ffba28';
+          g.beginPath();
+          g.ellipse(x, y, r * .6, r * 1.5, Math.sin(i + seconds * 5) * .3, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+      }
+      if (kind === 'magic' && !box) {
+        g.save();
+        g.globalCompositeOperation = 'source-over';
+        g.translate(256, 256);
+        g.rotate(seconds * .32);
+        g.strokeStyle = '#eddcff';
+        g.shadowColor = '#a664ff';
+        g.shadowBlur = 12;
+        g.lineWidth = 5;
+        g.beginPath();
+        g.arc(0, 0, 195, 0, 2*Math.PI);
+        g.stroke();
+        g.setLineDash([32, 17]);
+        g.beginPath();
+        g.arc(0, 0, 211 + Math.sin(seconds*3)*4, 0, 2*Math.PI);
+        g.stroke();
+        g.restore();
+      }
+      if (!box) {
+        const edge = g.createRadialGradient(256, 256, 160, 256, 256, 256);
+        edge.addColorStop(0, '#000');
+        edge.addColorStop(1, '#0000');
+        g.fillStyle = edge;
+        g.fillRect(0, 0, 512, 512);
+      }
+      g.restore();
+    }
+    ctx.drawImage(tile, x-r, y-ry, 2*r, 2*ry);
+    if (box && kind === 'magic') barrier(ctx, x, y, r, ry, seconds);
+  }
 }

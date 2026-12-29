@@ -731,6 +731,15 @@ card of that people can become another one and back. The others go together with
 
 ## Maps
 
+**Tactics on images and video maps**
+
+- In Tactics, drag a ruler, circle or 60° cone. Distances and radii use straight-line grid units even with the grid hidden. Share templates displays all completed measurements and templates to players.
+- Draw walls with gaps for doorways. Connect the endpoints with Door, then click the door with the same tool to open or close it. Walls and closed doors block sight and light. The GM can still move tokens across them.
+- Place a visible party token, reveal the relevant area of manual fog and enable Party vision. Players see the combined fields of view of their heroes. Without visible party tokens the map goes dark. Explicitly shared pins remain visible.
+- Enable Night, choose Light, pick a colour and drag from the source to the edge of its radius.
+- Under Effects, open Local effects and choose fire, a cloud or a magic barrier. Drag a circle from its centre. For a square enter its side, for a rectangle enter width and height in cells, then click to place it. Try a 6 × 1 rectangle for a narrow magic barrier. Darkness has rolling smoke over an opaque base. Tokens remain visible above it. On a 5-foot grid, 3 × 3 cells cover 15 × 15 feet. Enable the square grid to snap to cells. Choose Poison, Darkness or a custom cloud colour. Drag the centre dot to move an effect. Click it to select an effect for removal or recolouring. Use Delete selected, press Delete or right-click the area to remove it. These effects do not block vision or deal damage.
+- Each map keeps its own markings. Click a line or centre with Eraser to delete an object. Remove last deletes the most recently added object. Instant movement disables token animation on the player display.
+
 **Effects on images and video maps.** Open Effects and select rain, snow, mist, a thunderstorm, a sandstorm, falling leaves, embers, fireflies or an arcane vortex.
 Embers have optional campfire audio. Fireflies glow silently.
 Thunderstorms include flashes of light. Choose Rain for precipitation without flashes.
@@ -750,7 +759,7 @@ Use fog of war to conceal areas from players. Mist is only a visual effect.
 
 **Effect-free areas.** In Effects choose Effect-free areas and mark roofs or rooms with a rectangle or brush.
 Only the GM sees the turquoise shading while editing. Restore effects with the eraser or undo a step with Ctrl+Z (⌘Z on Mac).
-Select the hand to preview. All scenes on this map share the same exclusions. They hide all visual effects including portals.
+Select the hand to preview. All scenes on this map share the same exclusions. They hide weather and portals. Local effects remain visible.
 Fog of war and sound are independent.
 
 **Import a YouTube map.** Choose YouTube in the Maps sidebar. Paste a video link and set a start time

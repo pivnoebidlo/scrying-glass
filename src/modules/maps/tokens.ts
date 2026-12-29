@@ -33,15 +33,17 @@ export const tokenCell = (d: MapData, imgW: number) => cellOf(d.grid, imgW) * (d
 
 // Ближайшее место на сетке для жетона размером size клеток: центр клетки у нечётных, угол — у чётных.
 // On hexes — the centre of the nearest hex, whatever the size.
-export function snap(x: number, y: number, size: number, grid: Grid, img: { w: number; h: number }) {
+export function snap(x: number, y: number, size: number, grid: Grid, img: { w: number; h: number }, height = size) {
   if (shapeOf(grid) !== 'square') {
     const c = nearestHex(x * img.w, y * img.h, grid, img);
     return { x: c.x / img.w, y: c.y / img.h };
   }
   const cell = cellOf(grid, img.w);
-  const half = size % 2 ? 0.5 : 0;
-  const at = (v: number, off: number) => (Math.round((v - off * cell) / cell - half) + half) * cell + off * cell;
-  return { x: at(x * img.w, grid.ox ?? 0) / img.w, y: at(y * img.h, grid.oy ?? 0) / img.h };
+  const at = (v: number, off: number, span: number) => {
+    const half = span % 2 ? 0.5 : 0;
+    return (Math.round(v / cell - off - half) + half + off) * cell;
+  };
+  return { x: at(x * img.w, grid.ox ?? 0, size) / img.w, y: at(y * img.h, grid.oy ?? 0, height) / img.h };
 }
 
 export const RING = { party: '#e8b94a', ally: '#4f8de8', neutral: '#9aa0a8', enemy: '#e04545' } as const;

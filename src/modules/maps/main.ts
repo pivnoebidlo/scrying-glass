@@ -1,3 +1,4 @@
+import { editTactics, type Edit } from './tactics';
 // Карты: какая на экране игроков, туман войны, область обзора, сетка.
 import { GRID_SHAPES } from './grid';
 import { defineModule, type ModuleContext } from '../../shared/module';
@@ -110,6 +111,10 @@ export default defineModule({
     },
     setWeather(s, { path, changes }: { path: string; changes: Partial<Weather> }) {
       return withMap(s, path, d => applyWeather(d, { ...d.weather, ...changes }));
+    },
+
+    tactics(s, { path, op }: { path: string; op: Edit }) {
+      return withMap(s, path, d => ({ ...d, tactics: editTactics(d.tactics, op) }));
     },
 
     maskEffects(s, { path, op }: { path: string; op: FogOp | 'undo' | 'clear' }) {
