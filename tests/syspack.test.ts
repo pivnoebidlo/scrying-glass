@@ -606,3 +606,13 @@ describe('a pool with special dice', () => {
     expect(pack.resets![0]!.fields).toEqual(['hurt', 'strain']);
   });
 });
+
+it('keeps only safe sheet theme data and accepts packs without a theme', () => {
+  const style = JSON.parse(fs.readFileSync('content/midnight-sheet/themes/sheet.json', 'utf8'));
+  const read = (sheetTheme: unknown) => (validatePack({ ...raw, sheetTheme }) as SystemPack).sheetTheme;
+  expect(read(undefined)).toBeUndefined();
+  expect(read({ ...style, css: 'p{}' })).toEqual(style);
+  expect(read({ ...style, paper: 'url(https://example.com)' })).toBeUndefined();
+  expect(read({ ...style, outline: '<svg/>' })?.outline).toBeUndefined();
+  expect(read({ ...style, first: ['harm', 'harm', 'a;b'] })?.first).toEqual(['harm']);
+});

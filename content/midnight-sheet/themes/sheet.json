@@ -1,0 +1,15 @@
+{
+  "paper": "#100e12",
+  "ink": "#f7ede1",
+  "accent": "#ff6578",
+  "trim": "#e6bc94",
+  "glow": "#a41332",
+  "outline": "M1 10h30L50 44 69 10h30M12 14h16l14 20M88 14H72L58 34M21 18h6l6 9m46-9h-6l-6 9 M50 2 38 16l12 20 12-20Z",
+  "fill": "M50 9c-1 5-6 9-6 13a6 6 0 0 0 12 0c0-4-5-8-6-13",
+  "highlight": "hunger",
+  "first": [
+    "who",
+    "harm"
+  ],
+  "font": "serif"
+}

@@ -109,7 +109,7 @@
       // Adventures of systems turned off are nowhere to be seen (but the GM's own are).
       .filter((e) => e.kind === 'system' || e.author === me || enabled.some((s) => s.id === e.system) || !systems.some((s) => s.id === e.system))
       .filter((e) => !source || e.source === source)
-      .filter((e) => e.kind === 'system' || e.kind === 'assets' || !system || e.system === system || (e.kind === 'content' && e.system === familyOf(system)))
+      .filter((e) => e.kind === 'system' || e.kind === 'assets' || !system || e.system === system || (e.kind === 'content' && (e.system === 'universal' || e.system === familyOf(system))))
       .filter((e) => !lang || e.lang === lang)
       .filter((e) => show !== 'mine' || e.author === me)
       .filter((e) => show !== 'installed' || installedVersion(e) > 0)

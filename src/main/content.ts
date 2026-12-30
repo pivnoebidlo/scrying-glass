@@ -1,3 +1,4 @@
+import { readSheetTheme, type InstalledTheme } from '../shared/sheetTheme';
 // Packages installed to the library (shared/content.ts): read, install from an .sgcontent file, remove. The system
 // packs (main/syspacks.ts), built-in cards (main/cards.ts) and books (main/compendium.ts) read their folders.
 import fs from 'node:fs';
@@ -89,4 +90,18 @@ export function removeContent(id: string): boolean {
   if (!c) return false;
   fs.rmSync(c.dir, { recursive: true, force: true });
   return true;
+}
+
+// An optional, system-independent character sheet skin. Installing never selects it.
+export function installedSheetThemes(lib = library): InstalledTheme[] {
+  return installedContent(lib).flatMap(({ dir, id, title }) => {
+    const file = path.join(dir, 'themes', 'sheet.json');
+    try {
+      if (!fs.existsSync(file) || fs.statSync(file).size > 16384) return [];
+      const theme = readSheetTheme(JSON.parse(fs.readFileSync(file, 'utf8')));
+      return theme ? [{ id, title, theme }] : [];
+    } catch {
+      return [];
+    }
+  });
 }

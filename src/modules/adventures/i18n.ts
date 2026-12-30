@@ -2,8 +2,9 @@
 import type { Messages } from '../../shared/i18n/core';
 
 export const en = {
+  'adv.sheetAddons': "Optional sheet theme for systems made with the builder",
   'adv.contentFromFile': "System data from a file…",
-  'adv.contentFromFileHint': "Install the data of a system (.sgcontent): built-in creatures and compendium books",
+  'adv.contentFromFileHint': "Install the data of a system (.sgcontent) or a sheet theme",
   'adv.contentHas': "Data of the system: built-in creatures — {cards}, compendium books — {books}",
   'adv.contentMissing': "Data of the system, not downloaded: built-in creatures and compendium",
   'adv.page.supplements': "Supplements",
@@ -117,8 +118,9 @@ export const en = {
 };
 
 export const ru: Messages<typeof en> = {
+  'adv.sheetAddons': "Дополнительная тема листа для систем из конструктора",
   'adv.contentFromFile': "Данные системы из файла…",
-  'adv.contentFromFileHint': "Установить данные системы (.sgcontent): встроенных существ и книги справочника",
+  'adv.contentFromFileHint': "Установить данные системы (.sgcontent) или тему листа",
   'adv.contentHas': "Данные системы: встроенных существ — {cards}, книг справочника — {books}",
   'adv.contentMissing': "Данные системы, не скачаны: встроенные существа и справочник",
   'adv.page.supplements': "Дополнения",

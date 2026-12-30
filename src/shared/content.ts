@@ -7,7 +7,7 @@
 
 export const CONTENT_MANIFEST = 'content.json';
 export const CONTENT_EXT = '.sgcontent';
-export const CONTENT_KINDS = ['system', 'bestiary', 'compendium', 'generators'] as const;
+export const CONTENT_KINDS = ['system', 'bestiary', 'compendium', 'generators', 'themes'] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
 export interface ContentManifest {
@@ -52,4 +52,4 @@ export function validContent(x: unknown): ContentManifest | null {
 }
 
 // The files of the ZIP the app takes: <kind>/<name>.json, nothing deeper.
-export const contentFile = (name: string) => /^(system|bestiary|compendium|generators)\/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.json$/.test(name);
+export const contentFile = (name: string) => /^(system|bestiary|compendium|generators|themes)\/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.json$/.test(name);

@@ -47,7 +47,7 @@ import { mosaicSketch, type ActivePuzzle, type Play } from '../shared/riddles';
 import type { Sketch } from '../shared/sketch';
 import { builtinEntries, entries, resetBuiltinEntries, watchLibraryCompendium } from './compendium';
 import { generatorFiles } from './generators';
-import { contentSystems, installContent, installedContent, removeContent } from './content';
+import { contentSystems, installContent, installedContent, installedSheetThemes, removeContent } from './content';
 import { CONTENT_EXT, CONTENT_MANIFEST, validContent } from '../shared/content';
 import { pages } from './journal';
 import { resolver } from './textstore';
@@ -397,6 +397,7 @@ function vaultState(): VaultState {
     systemsOff: setSystemsOff(settings.systemsOff),
     partsOff: settings.partsOff ?? [],
     systems: systemPacks(),
+    sheetThemes: installedSheetThemes(),
     content: installedContent().map(({ dir: _d, ...m }) => m),
     language: settings.language ?? 'auto',
     lang: interfaceLang(),

@@ -2,7 +2,10 @@
      card's language. A field with a roll is a button (Shift — advantage, Alt — disadvantage, where it matters); a list
      with a roll rolls by its rows. -->
 <script lang="ts">
-  import './vtm5.css';
+  import './sheetTheme.css';
+  import { sheetLibrary, preferenceKey, sheetPreference, setPreference } from './sheetPreference.svelte';
+  import { baseTheme } from '../../shared/sheetTheme';
+  import ThemeControls from './ThemeControls.svelte';
   import { indexSheet, type SheetLink } from '../../renderer/lib/sheetnav.svelte';
   import { t } from '../../renderer/lib/i18n.svelte';
   import type { Card } from '../../shared/cards';
@@ -154,11 +157,29 @@
   const inlineCell = (c: ColumnDef, v: unknown) => (c.signed && typeof v === 'number' ? signedNum(v) : cell_(v));
   const cell_ = (v: unknown) => (Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? '' : String(v));
   // Tabs of the card: remembered while the card is open.
-  const vampire = $derived(pack?.id === 'vtm5');
-  // Keep the live tracks above the traits, including in the original repository pack.
-  const ordered = $derived(vampire
-    ? [...sections.filter(sec => sec.id === 'who' || sec.id === 'harm'), ...sections.filter(sec => sec.id !== 'who' && sec.id !== 'harm')]
-    : sections);
+  const styleKey = $derived(preferenceKey(pack?.id ?? '', card.id));
+  const choice = $derived(sheetPreference(styleKey));
+  const installed = $derived(sheetLibrary.themes.find(x => 'addon:' + x.id === choice.selected));
+  const selected = $derived.by(() => {
+    if (draft) return 'pack';
+    if (choice.selected === 'plain' && pack?.sheetTheme) return 'plain';
+    if (choice.selected === 'custom' || installed) return choice.selected;
+    return 'pack';
+  });
+  const theme = $derived.by(() => {
+    if (selected === 'plain') return undefined;
+    if (selected === 'custom') return choice.custom ?? baseTheme;
+    return selected === 'pack' ? pack?.sheetTheme : installed?.theme;
+  });
+  function chooseStyle(selected: string) {
+    const custom = choice.custom ?? (selected === 'custom' ? theme ?? baseTheme : undefined);
+    setPreference(styleKey, { selected, custom });
+  }
+  const ordered = $derived.by(() => {
+    const first = theme?.first;
+    if (!first?.length) return sections;
+    return [...first.flatMap(id => sections.filter(sec => sec.id === id)), ...sections.filter(sec => !first.includes(sec.id))];
+  });
   const split = $derived(tabsOf(ordered, lang));
   let tab = $state('');
   const tabNow = $derived(split.tabs.includes(tab) ? tab : (split.tabs[0] ?? ''));
@@ -306,14 +327,34 @@
 {/snippet}
 
 {#if pack}
-  <article class="sheet" class:vtm5={vampire}>
-    {#if vampire}
+  {#if !draft && !host?.view}
+    <label class="theme-choice">
+      {t('pack.sheetStyle')}
+      <select value={selected} onchange={e => chooseStyle(e.currentTarget.value)}>
+        <option value="pack">{pack.sheetTheme ? t('pack.packStyle') : t('pack.plainStyle')}</option>
+        {#if pack.sheetTheme}<option value="plain">{t('pack.plainStyle')}</option>{/if}
+        {#each sheetLibrary.themes as item (item.id)}
+          <option value={'addon:' + item.id}>{item.title}</option>
+        {/each}
+        <option value="custom">{t('pack.custom')}</option>
+      </select>
+    </label>
+    {#if selected === 'custom' && theme}
+      <ThemeControls {pack} {theme} change={custom => setPreference(styleKey, { selected, custom })} />
+    {/if}
+  {/if}
+  <article class="sheet" class:pack-themed={!!theme}
+    style:--paper={theme?.paper} style:--ink={theme?.ink} style:--trim={theme?.trim}
+    style:--glow={theme?.glow} style:--sheet-accent={theme?.accent}
+    style:--heading={theme?.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif'}>
+    {#if theme}
       <header class="sigil">
-        <svg aria-hidden="true" viewBox="0 0 100 48" width="92" height="44" fill="none" stroke="currentColor">
-          <path d="M1 10h30L50 44 69 10h30M12 14h16l14 20M88 14H72L58 34M21 18h6l6 9m46-9h-6l-6 9"/>
-          <path d="M50 2 38 16l12 20 12-20Z"/>
-          <path fill="#d63249" stroke="none" d="M50 9c-1 5-6 9-6 13a6 6 0 0 0 12 0c0-4-5-8-6-13"/>
-        </svg>
+        {#if theme.outline || theme.fill}
+          <svg aria-hidden="true" viewBox="0 0 100 48" width="92" height="44">
+            {#if theme.outline}<path d={theme.outline} fill="none" stroke="currentColor"/>{/if}
+            {#if theme.fill}<path d={theme.fill} fill={theme.accent}/>{/if}
+          </svg>
+        {/if}
         <strong>{card.name}</strong>
       </header>
     {/if}
@@ -403,7 +444,7 @@
               <svelte:element
                 this={f.roll && !marks(f) ? 'button' : 'div'}
                 class="field"
-                data-trait={vampire ? f.key : undefined}
+                class:highlight={theme?.highlight === f.key}
                 class:rolls={!!f.roll && !marks(f)}
                 title={f.roll ? t('pack.rollHint') : L(f.hint)}
                 onclick={(e: MouseEvent) => !marks(f) && roll(f, e)}
@@ -449,6 +490,17 @@
 {/if}
 
 <style>
+  .theme-choice {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    max-width: 760px;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
   .ask {
     position: sticky;
     top: 0;

@@ -1,3 +1,4 @@
+import { sheetLibrary } from '../../systems/pack/sheetPreference.svelte';
 // Состояние окна: копия состояния ядра, которая обновляется при каждом изменении.
 import { setHotkeys, trackHotkeys } from '../../shared/hotkeys';
 import type { DisplayInfo, DisplayTargets } from '../../shared/api';
@@ -57,6 +58,8 @@ export async function connect(opts: { displays?: boolean } = {}) {
     setRoleNames(s.vault.roles);
     // System packs before the systems turned off: those may be packs too.
     registerPacks(s.vault.systems);
+    sheetLibrary.scope = JSON.stringify([s.vault.root, s.adventures.current]);
+    sheetLibrary.themes = s.vault.sheetThemes ?? [];
     setSystemsOff(s.vault.systemsOff);
     setHotkeys(s.vault.hotkeys);
     applyLang(s.vault.lang);

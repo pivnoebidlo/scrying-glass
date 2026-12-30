@@ -67,6 +67,28 @@
   </span>
 </div>
 
+{#snippet packages(family: string)}
+  {#each installed(family) as c (c.id)}
+    <div class="setting content">
+      <div class="info">
+        <div class="name"><Package size={13} /> {c.title}</div>
+        <div class="desc">{family === 'universal' ? t('adv.sheetAddons') : t('adv.contentHas', { cards: c.cards ?? 0, books: c.books ?? 0 })}</div>
+      </div>
+      <button class="btn" disabled={!!repo.busy} onclick={() => removeContent(c.id, c.title)}><Trash2 size={13} /> {t('repo.removeContent')}</button>
+    </div>
+  {/each}
+  {#each missing(family) as e (e.id)}
+    <div class="setting content">
+      <div class="info">
+        <div class="name"><Package size={13} /> {e.title}</div>
+        <div class="desc">{family === 'universal' ? t('adv.sheetAddons') : t('adv.contentMissing')}</div>
+      </div>
+      <button class="btn primary" disabled={!!repo.busy} onclick={() => installContent(e)}><Download size={13} /> {t('repo.installContent')}</button>
+    </div>
+  {/each}
+{/snippet}
+
+{@render packages('universal')}
 {#each FAMILIES as f (f.id)}
   {#each all.filter((s) => s.family === f.id) as s (s.id)}
     {@const on = !off.has(s.id)}
@@ -95,24 +117,7 @@
       />
     </label>
   {/each}
-  {#each installed(f.id) as c (c.id)}
-    <div class="setting content">
-      <div class="info">
-        <div class="name"><Package size={13} /> {c.title}</div>
-        <div class="desc">{t('adv.contentHas', { cards: c.cards ?? 0, books: c.books ?? 0 })}</div>
-      </div>
-      <button class="btn" disabled={!!repo.busy} onclick={() => removeContent(c.id, c.title)}><Trash2 size={13} /> {t('repo.removeContent')}</button>
-    </div>
-  {/each}
-  {#each missing(f.id) as e (e.id)}
-    <div class="setting content">
-      <div class="info">
-        <div class="name"><Package size={13} /> {e.title}</div>
-        <div class="desc">{t('adv.contentMissing')}</div>
-      </div>
-      <button class="btn primary" disabled={!!repo.busy} onclick={() => installContent(e)}><Download size={13} /> {t('repo.installContent')}</button>
-    </div>
-  {/each}
+  {@render packages(f.id)}
 {/each}
 
 <style>

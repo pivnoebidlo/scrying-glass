@@ -1,3 +1,4 @@
+import type { InstalledTheme } from './sheetTheme';
 import type { Lang, LangSetting } from './i18n/core';
 import { builtinSoundTitle } from './sounds';
 import type { SystemPack } from './syspack';
@@ -49,6 +50,7 @@ export interface VaultState {
   partsOff: string[];
   // Systems described by packs (built-in and the GM's own, shared/syspack.ts): the windows register them.
   systems: SystemPack[];
+  sheetThemes?: InstalledTheme[];
   // Content of systems installed to the library (shared/content.ts): what built-in creatures and books there are.
   content: ContentManifest[];
   // Interface language: the setting ('auto' or a language) and what it resolved to.

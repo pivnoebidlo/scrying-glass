@@ -7,7 +7,7 @@ import { validContent } from '../src/shared/content';
 
 // Content of systems installed to a library (main/content.ts); the built-in cards read it (main/cards.ts).
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, BrowserWindow: { getAllWindows: () => [] } }));
-const { installContent, installedContent, removeContent } = await import('../src/main/content');
+const { installContent, installedContent, installedSheetThemes, removeContent } = await import('../src/main/content');
 const { getCard, initCards, reloadBuiltin } = await import('../src/main/cards');
 
 const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-content-'));
@@ -53,4 +53,18 @@ describe('content of systems', () => {
     expect(installedContent()).toEqual([]);
     expect(fs.readdirSync(path.join(lib, 'content'))).toEqual([]);
   });
+});
+
+it('installs, updates and removes a standalone sheet theme without a system', async () => {
+  const theme = JSON.parse(fs.readFileSync('content/midnight-sheet/themes/sheet.json', 'utf8'));
+  const addon = (release: number, style: object) => pack({
+    'content.json': JSON.stringify({ ...manifest, id: 'my-theme', family: 'universal', release }),
+    'themes/sheet.json': JSON.stringify(style),
+  });
+  await installContent(addon(1, theme));
+  expect(installedSheetThemes()).toEqual([{ id: 'my-theme', title: manifest.title, theme }]);
+  await installContent(addon(2, { ...theme, ink: '#123456' }));
+  expect(installedSheetThemes().map(x => x.theme.ink)).toEqual(['#123456']);
+  expect(removeContent('my-theme')).toBe(true);
+  expect(installedSheetThemes()).toEqual([]);
 });

@@ -3,6 +3,8 @@
      will look (and its values to try rolls with). Saved to the library by the core; a built-in pack is read only
      («Make a copy»). -->
 <script lang="ts">
+  import ThemeControls from '../../../systems/pack/ThemeControls.svelte';
+  import { baseTheme } from '../../../shared/sheetTheme';
   import Lead from '../../../renderer/lib/Lead.svelte';
   import { ArrowDown, ArrowUp, CloudUpload, Copy, Download, FilePlus, Save, Trash2, Upload } from '@lucide/svelte';
   import { repo } from '../../repo/ui/repo.svelte';
@@ -313,6 +315,21 @@
             {#each KINDS as k (k)}<option value={k}>{t(`sb.kind.${k}`)}</option>{/each}
           </select>
         </div>
+        {#if !ro}
+          <details>
+            <summary>{t('pack.sheetStyle')}</summary>
+            <label class="check">
+              <input type="checkbox" checked={!!d.sheetTheme} onchange={e => {
+                if (e.currentTarget.checked) d.sheetTheme = { ...baseTheme };
+                else delete d.sheetTheme;
+              }} />
+              {t('pack.includeTheme')}
+            </label>
+            {#if d.sheetTheme}
+              <ThemeControls pack={d} theme={d.sheetTheme} change={value => d.sheetTheme = value} />
+            {/if}
+          </details>
+        {/if}
         {#key d.sections.length}
           <div class="trial-cols">
             <div class="pane"><PackSheet card={preview} draft={d} /></div>

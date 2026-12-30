@@ -1,3 +1,4 @@
+import { readSheetTheme, type SheetTheme } from './sheetTheme';
 // System packs: a role-playing system described by a file, not by code — the sections and fields of its cards, the
 // rolls on them, what the initiative tracker shows. The app draws the card, the editor, the rolls and the tracker
 // from it. Packs come in a package (shared/content.ts, <library>/content/<id>/system/), or from the Community and the
@@ -203,9 +204,10 @@ export interface TrackerSpec {
 // The format this app writes. A pack remembers the format it was saved in (none — 1), so an app knows what it can
 // offer an older pack and can refuse to rewrite a newer one: it would lose what it doesn't know. `version` stays 1:
 // older apps refuse any other, and they read a newer pack well enough.
-export const PACK_FORMAT = 14;
+export const PACK_FORMAT = 15;
 
 export interface SystemPack {
+  sheetTheme?: SheetTheme;
   scryingGlass: 'system';
   version: 1;
   format?: number;
@@ -622,6 +624,7 @@ export function validatePack(x: unknown): SystemPack | string {
   const title = locOf(x['title']);
   if (!title) return 'title';
   if (!Array.isArray(x['sections'])) return 'sections';
+  const sheetTheme = readSheetTheme(x['sheetTheme']);
   const keys = new Set<string>();
   const sections: SectionDef[] = [];
   for (const s of x['sections'].slice(0, LIMIT.sections)) {
@@ -703,6 +706,7 @@ export function validatePack(x: unknown): SystemPack | string {
     scryingGlass: 'system',
     version: 1,
     ...(Number.isInteger(x['format']) && (x['format'] as number) > 0 ? { format: x['format'] as number } : {}),
+    ...(sheetTheme ? { sheetTheme } : {}),
     ...(kit ? { kit } : {}),
     entryTypes: entryTypesOf(x['entryTypes']) ?? oldEntryTypes(familyOfRaw).flatMap((t) => entryTypesOf([t]) ?? []),
     uses: Array.isArray(x['uses']) ? [...new Set(x['uses'].filter((u): u is string => typeof u === 'string' && USE_RE.test(u)))].slice(0, LIMIT.uses) : oldUses(familyOfRaw),
