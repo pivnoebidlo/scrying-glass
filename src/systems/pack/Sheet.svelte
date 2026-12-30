@@ -2,6 +2,7 @@
      card's language. A field with a roll is a button (Shift — advantage, Alt — disadvantage, where it matters); a list
      with a roll rolls by its rows. -->
 <script lang="ts">
+  import './vtm5.css';
   import { indexSheet, type SheetLink } from '../../renderer/lib/sheetnav.svelte';
   import { t } from '../../renderer/lib/i18n.svelte';
   import type { Card } from '../../shared/cards';
@@ -153,10 +154,15 @@
   const inlineCell = (c: ColumnDef, v: unknown) => (c.signed && typeof v === 'number' ? signedNum(v) : cell_(v));
   const cell_ = (v: unknown) => (Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? '' : String(v));
   // Tabs of the card: remembered while the card is open.
-  const split = $derived(tabsOf(sections, lang));
+  const vampire = $derived(pack?.id === 'vtm5');
+  // Keep the live tracks above the traits, including in the original repository pack.
+  const ordered = $derived(vampire
+    ? [...sections.filter(sec => sec.id === 'who' || sec.id === 'harm'), ...sections.filter(sec => sec.id !== 'who' && sec.id !== 'harm')]
+    : sections);
+  const split = $derived(tabsOf(ordered, lang));
   let tab = $state('');
   const tabNow = $derived(split.tabs.includes(tab) ? tab : (split.tabs[0] ?? ''));
-  const shownSections = $derived(split.tabs.length ? [...split.top, ...split.of(tabNow)] : sections);
+  const shownSections = $derived(split.tabs.length ? [...split.top, ...split.of(tabNow)] : ordered);
   // A paragraph with an attack: the number and its damage, the dice in one roll.
   const attackOf = (f: FieldDef, row: Record<string, unknown>) => {
     const main = f.columns?.find((c) => c.type === 'number' && hasCell(row[c.key]));
@@ -214,7 +220,7 @@
   {@const m = h ? twoOf(f, h) : { light: num(f), heavy: 0 }}
   {@const edit = marksTrack(f)}
   <span class="boxes" aria-label={h ? `${m.light} + ${m.heavy} / ${n}` : `${m.light} / ${n}`}
-    >{#each { length: n } as _, i (i)}{@const at = boxMark(m, i)}{#if edit}<button class="mark" class:on={at === 'heavy' || (!h && at === 'light')} class:slash={!!h && at === 'light'} aria-label={String(i + 1)} onclick={() => markTrack(f, i)}></button>{:else}<i class:on={at === 'heavy' || (!h && at === 'light')} class:slash={!!h && at === 'light'}></i>{/if}{/each}</span>
+    >{#each { length: n } as _, i (i)}{@const at = boxMark(m, i)}{#if edit}<button class="mark" class:on={at === 'heavy' || (!h && at === 'light')} class:slash={!!h && at === 'light'} aria-pressed={at === 'light' || at === 'heavy'} aria-label={L(f.title) + ' ' + (i + 1)} onclick={() => markTrack(f, i)}></button>{:else}<i class:on={at === 'heavy' || (!h && at === 'light')} class:slash={!!h && at === 'light'}></i>{/if}{/each}</span>
 {/snippet}
 
 {#snippet lineValue(f: FieldDef)}
@@ -300,7 +306,17 @@
 {/snippet}
 
 {#if pack}
-  <article class="sheet">
+  <article class="sheet" class:vtm5={vampire}>
+    {#if vampire}
+      <header class="sigil">
+        <svg aria-hidden="true" viewBox="0 0 100 48" width="92" height="44" fill="none" stroke="currentColor">
+          <path d="M1 10h30L50 44 69 10h30M12 14h16l14 20M88 14H72L58 34M21 18h6l6 9m46-9h-6l-6 9"/>
+          <path d="M50 2 38 16l12 20 12-20Z"/>
+          <path fill="#d63249" stroke="none" d="M50 9c-1 5-6 9-6 13a6 6 0 0 0 12 0c0-4-5-8-6-13"/>
+        </svg>
+        <strong>{card.name}</strong>
+      </header>
+    {/if}
     {#if asking}
       {@const f = sections.flatMap((x) => x.fields).find((x) => x.key === asking!.key)}
       {@const pairs = pairsOf(f)}
@@ -387,6 +403,7 @@
               <svelte:element
                 this={f.roll && !marks(f) ? 'button' : 'div'}
                 class="field"
+                data-trait={vampire ? f.key : undefined}
                 class:rolls={!!f.roll && !marks(f)}
                 title={f.roll ? t('pack.rollHint') : L(f.hint)}
                 onclick={(e: MouseEvent) => !marks(f) && roll(f, e)}
