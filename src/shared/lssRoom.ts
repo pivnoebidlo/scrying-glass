@@ -3,7 +3,9 @@ export const lssConditions = [
   'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious',
 ] as const;
 export type LssCondition = typeof lssConditions[number];
+export type SpellChargeCommand = { type: 'spell.charge.spend'; spellId: string };
 export type SheetAction =
+  | SpellChargeCommand
   | { type: 'hp.current.reset' }
   | { type: 'hp.temp.set'; amount: number }
   | { type: 'condition.add' | 'condition.remove'; condition: LssCondition }
@@ -83,6 +85,7 @@ export interface RoomDetails {
   spellAttack?: number;
   conditions?: { id: LssCondition; locked: boolean }[];
   exhaustion?: number;
+  charges?: { id: string; name: string; current: number; max: number }[];
   resources: { id?: string; name: string; current: number; max?: number }[];
   coins: Record<string, number>;
 }
@@ -113,7 +116,8 @@ export function roomChoices(card: Card, room: RoomView, cards: CardSummary[]) {
 }
 
 // Control window only. No raw API responses or sheet contents in the log.
-export type LoggedCommand = number | Exclude<SheetAction, ResourceCommand>
+export type LoggedCommand = number | Exclude<SheetAction, ResourceCommand | SpellChargeCommand>
+  | { type: 'spell.charge.spend'; spell: string }
   | { type: 'resource.current.adjust'; resource: string; delta: -1 | 1 }
   | { type: 'resource.current.reset'; resource: string };
 export type RoomEvent = { at: number } & (

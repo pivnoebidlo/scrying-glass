@@ -222,3 +222,28 @@ it('offers on-demand HP only for a sleeping, eligible sheet without claiming per
   expect(coldSheet(room,{...asleep,heal:true})).toBe(false);
   expect(coldSheet({...room, sheetWindows:[{id:member.id, hidden:true, phase:'loaded'}]},asleep)).toBe(false);
 });
+
+it('spends only a granted charge from the sheet spell, independently of slots and resources', () => {
+  const cmd = { type: 'spell.charge.spend', spellId: 'mark' } as const;
+  const hero = updateRoster([member], 'character', {
+    characterId: member.id, freshness: 'current', actions: [cmd.type],
+    snapshot: {
+      spellSlots: [{ amount: 3, filled: 0 }],
+      preparedSpells: [{ level: 1, name: 'Метка охотника' }],
+      resources: [{ id: 'counter', name: 'Метка охотника', current: 2 }],
+      catalog: { spells: [
+        { id: 'mark', catalogId: 'catalog', name: 'Метка охотника', charge: { current: 2, max: 2 } },
+        { id: 'empty', name: 'Empty', charge: { current: 0, max: 1 } },
+        { id: 'ordinary', name: 'Ordinary' },
+      ] },
+    },
+  })[0]!;
+  const panel = trackerPanel({ status: 'live', members: [hero], targets: { hero: member.id }, write: true }, 'hero');
+  expect(panel?.allowed).toEqual(['charge']);
+  expect(panel?.member.details?.charges).toHaveLength(2);
+  expect(combatAction(hero, cmd)).toEqual(cmd);
+  for (const spellId of ['catalog', 'counter', 'empty', 'ordinary'])
+    expect(combatAction(hero, { ...cmd, spellId })).toBeUndefined();
+  expect(combatAction({ ...hero, freshness: 'stale' }, cmd)).toBeUndefined();
+  expect(combatAction({ ...hero, actions: [] }, cmd)).toBeUndefined();
+});

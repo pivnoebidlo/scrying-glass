@@ -13,6 +13,14 @@ import { roomCard } from '../src/main/lssCards';
 
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, BrowserWindow: { getAllWindows: () => [] } }));
 const system = 'dnd5e-2024';
+it('reads keyed LSS counters without granting commands from object keys', () => {
+  const mark = { id: 'resource-123', name: 'Метка охотника', current: 2, max: 2 };
+  const details = readDetails({ resources: { [mark.id]: mark, empty: null, broken: {}, other: { name: 'A', current: 0 } } });
+  expect(details.resources).toEqual([mark, { name: 'A', current: 0 }]);
+  expect(details.resources[1]?.id).toBeUndefined();
+  expect(readDetails({ resources: [mark] }).resources).toEqual([mark]);
+});
+
 const member: RoomMember = {
   id: 'm', name: 'Мира', freshness: 'current', current: 0, temp: 3, max: 23, ac: 15, level: 4,
   details: readDetails({
@@ -204,7 +212,7 @@ it('limits GM sheet commands to usable grants for this character', () => {
   };
   const room = { status: 'live' as const, members: [hero], write: true };
   expect(sheetAccess(room, hero).commands).toEqual({
-    damage: false, heal: true, temp: true, add: true, remove: false, exhaustion: true, adjust: true, reset: false,
+    damage: false, heal: true, temp: true, add: true, remove: false, exhaustion: true, charge: false, adjust: true, reset: false,
   });
   expect(sheetAccess({ ...room, pending: [hero.id] }, hero).busy).toBe(true);
   const reading = sheetAccess({ ...room, write: false }, hero);

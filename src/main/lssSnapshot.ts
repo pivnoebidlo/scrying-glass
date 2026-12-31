@@ -45,10 +45,24 @@ export function readDetails(raw: unknown): RoomDetails {
       if (!amount || !Number.isInteger(amount) || amount < 0 || amount > 100 || !Number.isInteger(level) || level < 1 || level > 9) return [];
       return [{ level, amount, filled: num(row['filled']), pact: index === 1 }];
     }));
-  const resources = (entries(s['resources']) ?? []).flatMap(row => {
+  // Sheet exports key resources by ID. Keep the explicit row ID for commands.
+  const rawResources = s['resources'];
+  const resourceRows = entries(rawResources) ?? Object.values(fields(rawResources)).slice(0, 1000).map(fields);
+  const resources = resourceRows.flatMap(row => {
     const name = text(row['name']);
     const current = num(row['current']);
     return name && current !== undefined ? [{ id: typeof row['id'] === 'string' ? row['id'] : undefined, name, current, max: num(row['max']) }] : [];
+  });
+  // A spell card's charges are distinct from generic resources and spell slots.
+  const charges = entries(fields(s['catalog'])['spells'])?.flatMap(row => {
+    const id = row['id'];
+    const name = text(row['name']);
+    const charge = fields(row['charge']);
+    const current = num(charge['current']);
+    const max = num(charge['max']);
+    if (typeof id !== 'string' || !id.trim() || id.length > 128 || !name ||
+        current == null || max == null || current < 0 || current > max) return [];
+    return [{ id, name, current, max }];
   });
   const dice = fields(s['hitDice']);
   const remaining = num(dice['current']);
@@ -68,7 +82,7 @@ export function readDetails(raw: unknown): RoomDetails {
     speed: num(s['speed']), initiative: num(s['initiative']), hitDie: text(dice['die']), hitDice,
     modifiers: values(s['attributes'], 'modifier'),
     scores: values(s['attributes'], 'score'), saves: values(s['saves'], 'modifier'), passives: values(s['passives'], 'value'),
-    skills, attacks, spells, slots: Array.isArray(s['spellSlots']) || Array.isArray(s['spellPactSlots']) ? slots : undefined,
+    skills, attacks, spells, charges, slots: Array.isArray(s['spellSlots']) || Array.isArray(s['spellPactSlots']) ? slots : undefined,
     dc: num(spell['saveDC']), spellAttack: bonus(spell['attackBonus']), resources, coins: values(s['coins']),
   };
 }

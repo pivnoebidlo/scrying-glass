@@ -129,6 +129,13 @@ export function combatAction(m: RoomMember | undefined, command: CombatCommand) 
       if (level != null && (delta === 1 || delta === -1) && level + delta >= 0 && level + delta <= 6) return { type, delta };
       break;
     }
+    case 'spell.charge.spend': {
+      const { spellId } = command;
+      if (typeof spellId !== 'string' || !spellId.trim() || spellId.length > 128) return;
+      const charge = m.details?.charges?.find(row => row.id === spellId);
+      if (charge && charge.current >= 1) return { type, spellId };
+      break;
+    }
     case 'resource.current.reset':
     case 'resource.current.adjust': {
       const { resourceId } = command;

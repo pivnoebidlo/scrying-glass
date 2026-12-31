@@ -14,7 +14,7 @@
     trigger?: Snippet;
     prepare?: () => void;
     member: Pick<RoomMember, 'name' | 'actions' | 'temp' | 'current' | 'max' | 'heal' | 'damage'> & {
-      details?: Pick<NonNullable<RoomMember['details']>, 'conditions' | 'exhaustion' | 'resources'>;
+      details?: Pick<NonNullable<RoomMember['details']>, 'conditions' | 'exhaustion' | 'resources' | 'charges'>;
     };
     busy: boolean;
     status?: HealthResult | 'pending';
@@ -124,6 +124,22 @@
         {/if}
       </section>
     {/if}
+    {#if details?.charges?.length}
+      <section data-jump="charges">
+        <strong>{t('dnd.room.charges')}</strong>
+        {#each details.charges as spell}
+          <div class="row">
+            <span>{spell.name} · {spell.current}/{spell.max}</span>
+            {#if can('spell.charge.spend')}
+              <button class="btn" aria-label={t('dnd.room.spendCharge') + ' · ' + spell.name} disabled={spell.current < 1}
+                onclick={() => send({ type: 'spell.charge.spend', spellId: spell.id })}>{t('dnd.room.spendCharge')}</button>
+            {:else}
+              <span>{t('dnd.room.reading')}</span>
+            {/if}
+          </div>
+        {/each}
+      </section>
+    {/if}
     {#if details?.resources.length}
       <section data-jump="resources">
         <strong>{t('dnd.room.resources')}</strong>
@@ -131,6 +147,9 @@
           {@const resourceId = r.id}
           <div class="row">
             <span>{r.name} · {r.current}{r.max == null ? '' : '/' + r.max}</span>
+            {#if !resourceId || (!can('resource.current.adjust') && !(can('resource.current.reset') && r.max != null))}
+              <span>{t('dnd.room.reading')}</span>
+            {/if}
             {#if resourceId && can('resource.current.adjust')}
               <button class="btn" aria-label={r.name + ' −1'} disabled={r.current <= 0}
                 onclick={() => send({ type: 'resource.current.adjust', resourceId, delta: -1 })}>−</button>

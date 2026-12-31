@@ -53,7 +53,7 @@
     catch { result = 'unknown'; }
   }
   const canAdjust = $derived(commands.damage || commands.heal || (cold && live?.current != null && live.max != null));
-  const hasControls = $derived(canAdjust || commands.temp || commands.add || commands.remove || commands.exhaustion);
+  const hasControls = $derived(canAdjust || commands.temp || commands.add || commands.remove || commands.exhaustion || commands.charge);
   const fallback = $derived.by(() => {
     if (card.roomPaused) return t('dnd.room.paused');
     if (!$room) return t('dnd.room.connecting');

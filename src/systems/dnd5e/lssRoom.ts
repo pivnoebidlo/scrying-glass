@@ -103,6 +103,7 @@ export function sheetAccess(room: RoomView | undefined, member: RoomMember | und
     add: actions.includes('condition.add') && !!conditions && conditions.length < lssConditions.length,
     remove: actions.includes('condition.remove') && !!conditions?.some(c => !c.locked),
     exhaustion: actions.includes('exhaustion.adjust') && details?.exhaustion != null,
+    charge: actions.includes('spell.charge.spend') && !!details?.charges?.some(r => r.current >= 1),
     adjust: actions.includes('resource.current.adjust') && !!details?.resources.some(r => sheetResourceId(r.id)),
     reset: actions.includes('resource.current.reset') && !!details?.resources.some(r => sheetResourceId(r.id) && r.max != null),
   };

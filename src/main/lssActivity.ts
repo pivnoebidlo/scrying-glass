@@ -72,6 +72,8 @@ function describeCommand(member: RoomMember, command: CombatCommand): LoggedComm
     case 'condition.add':
     case 'condition.remove': return { type, condition: command.condition };
     case 'exhaustion.adjust': return { type, delta: command.delta };
+    case 'spell.charge.spend':
+      return { type, spell: member.details?.charges?.find(r => r.id === command.spellId)?.name ?? '' };
     case 'resource.current.adjust':
     case 'resource.current.reset': {
       const resource = member.details?.resources.find(r => r.id === command.resourceId)?.name ?? '';

@@ -25,6 +25,7 @@
   } from './character';
 
   import { indexSheet, type SheetLink } from '../../renderer/lib/sheetnav.svelte';
+  import type { RoomDetails } from '../../shared/lssRoom';
   import { phoneSpellLevels } from './phoneSpells';
   import { linkedName, onNameIndex } from '../../shared/nameindex';
   import { peekEntry } from '../../renderer/lib/entry/peek.svelte';
@@ -125,7 +126,7 @@
   const spellAttack = $derived(c.spellcasting ? (c.spellcasting.attack ?? pb + mod(c.abilities[c.spellcasting.ability])) : 0);
   const spellLevels = $derived(
     c.spellcasting
-      ? [...new Set([...Object.keys(c.spellcasting.spells), ...Object.keys(c.spellcasting.slots)])].sort((a, b) => Number(a) - Number(b))
+      ? [...new Set([...Object.keys(c.spellcasting.spells), ...(live ? (live.details?.slots ?? []).map(s => String(s.level)) : Object.keys(c.spellcasting.slots))])].sort((a, b) => Number(a) - Number(b))
       : []
   );
 
@@ -208,6 +209,25 @@
     return links;
   });
 </script>
+
+{#snippet linkedSlots(slots: NonNullable<RoomDetails['slots']>)}
+  {#each slots as slot}
+    {@const used = slot.filled}
+    {@const known = used != null && Number.isInteger(used) && used >= 0 && used <= slot.amount}
+    {@const label = levelTitle(String(slot.level)) + ' · ' + (slot.pact ? t('dnd.room.pact') + ' · ' : '') +
+      (known ? t('dnd.sh.slotsLeft', { left: slot.amount - used, n: slot.amount }) : t('dnd.sh.unknownSlots', { n: slot.amount }))}
+    <span class="linked-slots" role="img" aria-label={label} title={label}>
+      {#if slot.pact}<span>{t('dnd.room.pact')}</span>{/if}
+      {#if known}
+        {#each Array(slot.amount) as _, i}
+          <span class="slot-dot" class:spent={i < used}></span>
+        {/each}
+      {:else}
+        <span>— / {slot.amount}</span>
+      {/if}
+    </span>
+  {/each}
+{/snippet}
 
 {#snippet source(supplied: boolean, calculated = false)}
   {#if inspirationMember}
@@ -344,19 +364,13 @@
     </div>
     {#if live?.details?.spells}<p class="faint">{t('dnd.room.prepared')}</p>
     {:else if inspirationMember && base.spellcasting}<p class="faint">{t('dnd.access.localSpells')}</p>{/if}
+    {#if live?.details?.slots?.length}<p class="faint">{t('dnd.sh.linkedSlots')}</p>{/if}
     {#if phone}
-      {#if live?.details?.slots?.length}<p class="faint">{t('dnd.sh.linkedSlots')}</p>{/if}
       {#each phoneLevels as row (row.level)}
         {@const lvl = row.level}
         {@const used = usedOf(lvl)}
         <section class="phone-level" data-jump={'level-' + lvl}>
-          <h4>{levelTitle(lvl)}</h4>
-          {#each row.slots as slot}
-            <div class="marks">
-              <span>{slot.pact ? t('dnd.room.pact') + ' · ' : ''}{t('dnd.sh.marked')}</span>
-              <strong>{slot.filled ?? '—'} / {slot.amount}</strong>
-            </div>
-          {/each}
+          <h4 class="level-heading">{levelTitle(lvl)} {@render linkedSlots(row.slots)}</h4>
           {#if row.amount > 0}
             <div class="marks">
               {#if host?.count && !host.view}
@@ -384,16 +398,11 @@
         </section>
       {/each}
     {:else}
-      {#if live?.details?.slots?.length}
-        <p class="faint">{t('dnd.room.marked')} {t('dnd.sh.linkedSlots')}</p>
-        {#each live.details.slots as slot}
-          <div>{slot.pact ? t('dnd.room.pact') + ' · ' : ''}{t('dnd.levelN', { n: slot.level })} · {slot.filled ?? '—'}/{slot.amount}</div>
-        {/each}
-      {/if}
-      {#each spellLevels.filter(lvl => !live || c.spellcasting?.spells[lvl]) as lvl (lvl)}
+      {#each spellLevels as lvl (lvl)}
         <section class="spell-level" data-jump={'level-' + lvl}>
-          <h4>
-            {lvl === '0' ? t('dnd.cantrips') : t('dnd.levelN', { n: lvl })}
+          <h4 class:level-heading={!!live}>
+            {levelTitle(lvl)}
+            {#if live}{@render linkedSlots(live.details?.slots?.filter(slot => String(slot.level) === lvl) ?? [])}{/if}
             {#if !live && c.spellcasting.slots[lvl]}<span class="slots">{#each Array(c.spellcasting.slots[lvl]) as _, i (i)}<button class="slot" class:used={i < usedOf(lvl)} disabled={!host || host.view} aria-label={t('dnd.sh.slotBox', { level: lvl, n: i + 1 })} onclick={() => useSlot(lvl, i)}></button>{/each} {t('dnd.sh.slotsLeft', { left: c.spellcasting.slots[lvl] - usedOf(lvl), n: c.spellcasting.slots[lvl] })}</span>{/if}
           </h4>
           {#if local && spellEdit?.level === lvl}
@@ -652,6 +661,29 @@
   .spells :global(p) {
     margin: 0;
   }
+  .level-heading, .linked-slots {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .linked-slots {
+    gap: 4px;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .slot-dot {
+    width: 14px;
+    height: 14px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+  }
+  .slot-dot.spent {
+    color: var(--accent-hover);
+    background: currentColor;
+  }
   .slots {
     display: inline-flex;
     align-items: center;
@@ -709,7 +741,6 @@
   .phone-level h4 { margin: 0 0 6px; }
   .marks, .spell-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .marks { background: var(--accent-soft); padding: 6px 10px; border-radius: 8px; }
-  .marks + .marks { margin-top: 4px; }
   .marks button { min-width: 44px; min-height: 44px; justify-content: center; }
   .spell-entry { width: 100%; padding: 8px; min-height: 44px; text-align: left; border-bottom: 1px solid var(--border); }
   div.spell-entry { display: block; min-height: 0; }

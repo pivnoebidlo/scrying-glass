@@ -9,6 +9,7 @@ export function roomCommandLabel(c: LoggedCommand) {
     case 'condition.add':
     case 'condition.remove': return (c.type === 'condition.add' ? '+ ' : '− ') + t(`dnd.cond.${c.condition}`);
     case 'exhaustion.adjust': return t('dnd.cond.exhaustion') + (c.delta > 0 ? ' +1' : ' −1');
+    case 'spell.charge.spend': return t('dnd.room.charges') + ' · ' + c.spell + ' −1';
     case 'resource.current.adjust': return c.resource + (c.delta > 0 ? ' +1' : ' −1');
     case 'resource.current.reset': return c.resource + ' · ' + t('dnd.room.reset');
   }
