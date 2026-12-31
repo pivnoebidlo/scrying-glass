@@ -80,3 +80,18 @@ it('checks theme compatibility and colours against the listing before installati
   await expect(checkedTheme(file, { ...theme, systems: [] })).rejects.toThrow('repo:theme');
   await expect(checkedTheme(file, { ...theme, style: { ...baseTheme, paper: '#112233' } })).rejects.toThrow('repo:theme');
 });
+
+it('previews standalone theme files without installing them or guessing compatibility', async () => {
+  const { themeArchive, readThemeFile } = await import('../src/main/themeContent');
+  const { baseTheme } = await import('../src/shared/sheetTheme');
+  const before = installedSheetThemes();
+  for (const systems of [[], ['vtm5'], ['dnd5e-2014', 'dnd5e-2024']]) {
+    const file = path.join(lib, 'pick.sgcontent');
+    fs.writeFileSync(file, themeArchive('night', 'Night', 1, { systems, style: baseTheme }));
+    expect(await readThemeFile(file)).toEqual({ id: 'night', title: 'Night', systems, theme: baseTheme });
+  }
+  expect(installedSheetThemes()).toEqual(before);
+  const missing = pack({ 'content.json': JSON.stringify({ ...manifest, family: 'sheet-themes' }), 'themes/sheet.json': JSON.stringify(baseTheme) });
+  await expect(readThemeFile(missing)).rejects.toThrow('repo:theme');
+  await expect(readThemeFile(pack({ 'content.json': JSON.stringify(manifest) }))).rejects.toThrow('repo:theme');
+});

@@ -340,6 +340,7 @@ export interface Api {
   repoInstallContent(source: string, entry: RepoEntry): Promise<ContentManifest>;
   repoPublishTheme(p: import('./repo').PublishTheme): Promise<RepoEntry>;
   repoPublishContent(p: { source: string; file: string; title: string; description: string; lang: string; cover?: string }): Promise<RepoEntry>;
+  pickThemeFile(): Promise<import('./sheetTheme').InstalledTheme | null>;
   installContentFile(): Promise<ContentManifest | null>;
   removeContent(id: string): Promise<boolean>;
   // Download into a temporary file, then install under a name (like the import of a file) or discard it.

@@ -236,7 +236,7 @@
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && close()}>
   <div class="window" role="dialog" aria-modal="true" aria-label={t('repo.browse')}>
     <header>
-      <h2>{t('repo.browse')}</h2>
+      <h2>{t(!publishing ? 'repo.browse' : publishing === true ? 'repo.publishTheme' : 'repo.themeUpdate')}</h2>
       <div class="spacer"></div>
       {#if what === 'themes'}
         {#if !publishing}<button class="btn" onclick={() => publishing = true} disabled={!!repo.busy || !on.length}><CloudUpload size={14} /> {t('repo.publishTheme')}</button>{/if}

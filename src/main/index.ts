@@ -48,7 +48,7 @@ import type { Sketch } from '../shared/sketch';
 import { builtinEntries, entries, resetBuiltinEntries, watchLibraryCompendium } from './compendium';
 import { generatorFiles } from './generators';
 import { contentSystems, installContent, installedContent, installedSheetThemes, removeContent } from './content';
-import { checkedTheme, themeArchive } from './themeContent';
+import { checkedTheme, readThemeFile, themeArchive } from './themeContent';
 import { readThemeListing } from '../shared/sheetTheme';
 import { CONTENT_EXT, CONTENT_MANIFEST, validContent } from '../shared/content';
 import { pages } from './journal';
@@ -1996,12 +1996,20 @@ function supersedePacks(content: string) {
     setSystemMark('installed', id, null);
   }
 }
-ipcMain.handle('content:installFile', async () => {
+async function chooseContentFile() {
   const win = getControlWindow();
   const opts = { properties: ['openFile' as const], filters: [{ name: t('core.contentFilter'), extensions: [CONTENT_EXT.slice(1)] }] };
   const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
-  if (res.canceled || !res.filePaths[0]) return null;
-  const m = await installContent(res.filePaths[0]);
+  return res.canceled ? null : res.filePaths[0] ?? null;
+}
+ipcMain.handle('content:pickTheme', async () => {
+  const file = await chooseContentFile();
+  return file ? readThemeFile(file) : null;
+});
+ipcMain.handle('content:installFile', async () => {
+  const file = await chooseContentFile();
+  if (!file) return null;
+  const m = await installContent(file);
   supersedePacks(m.id);
   contentChanged();
   return m;

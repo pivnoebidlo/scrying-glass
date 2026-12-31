@@ -196,6 +196,7 @@ const api: Api = {
   repoInstallContent: (source, entry) => ipcRenderer.invoke('repo:installContent', { source, entry }),
   repoPublishTheme: (p) => ipcRenderer.invoke('repo:publishTheme', p),
   repoPublishContent: (p) => ipcRenderer.invoke('repo:publishContent', p),
+  pickThemeFile: () => ipcRenderer.invoke('content:pickTheme'),
   installContentFile: () => ipcRenderer.invoke('content:installFile'),
   removeContent: (id) => ipcRenderer.invoke('content:remove', id),
   repoDownload: (source, author, id) => ipcRenderer.invoke('repo:download', { source, author, id }),
