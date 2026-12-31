@@ -36,3 +36,17 @@ export interface InstalledTheme {
   title: string;
   theme: SheetTheme;
 }
+
+export interface SheetChoice {
+  selected: string;
+  custom?: SheetTheme;
+}
+
+export function resolveSheetStyle(choice: SheetChoice | undefined, original?: SheetTheme, installed?: InstalledTheme[]) {
+  const selected = choice?.selected;
+  if (selected === 'plain') return { selected, theme: undefined };
+  if (selected === 'custom' && choice?.custom) return { selected, theme: choice.custom };
+  const addon = installed?.find(item => 'addon:' + item.id === selected);
+  if (addon && selected) return { selected, theme: addon.theme };
+  return { selected: 'pack', theme: original };
+}

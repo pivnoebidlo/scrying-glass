@@ -57,3 +57,27 @@ main > .sheet .inventory :is(textarea, input) { font-size: 16px; min-height: 42p
   main > .sheet .inventory .equip { flex: none; max-width: 50%; }
   main > .sheet .inventory .quantity { text-align: left; }
 }
+
+/* Pack tracks get a full row so touch targets stay large even on narrow phones. */
+@media (max-width: 580px) {
+  main > .sheet article.sheet .grid:has(> .field > .boxes) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main > .sheet article.sheet .field:has(> .boxes) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    column-gap: 8px;
+  }
+  main > .sheet article.sheet .field > .boxes {
+    max-width: 100%;
+    gap: clamp(4px, 1.5vw, 7px);
+  }
+  main > .sheet article.sheet .grid:has(> .field > .boxes) .field:has(> .big) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+}

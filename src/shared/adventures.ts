@@ -21,6 +21,8 @@ export interface AdventuresState {
   supplements?: Record<string, SupplementKind>;
   // The control window's theme while this adventure is open ('' — the whole vault); none — the theme of the settings.
   themes?: Record<string, ThemeSetting>;
+  // Adventure folder → system id → the GM's character sheet style.
+  sheetStyles?: Record<string, Record<string, import('./sheetTheme').SheetChoice>>;
   // Supplements an adventure uses: their cards and entries are seen in it as its own (adventure → supplement folders).
   uses?: Record<string, string[]>;
   // Adventures opened lately, the last one first (supplements are not kept): the switcher shows a few of them.

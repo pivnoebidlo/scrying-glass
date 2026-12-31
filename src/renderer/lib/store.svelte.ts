@@ -58,7 +58,11 @@ export async function connect(opts: { displays?: boolean } = {}) {
     setRoleNames(s.vault.roles);
     // System packs before the systems turned off: those may be packs too.
     registerPacks(s.vault.systems);
-    sheetLibrary.scope = JSON.stringify([s.vault.root, s.adventures.current]);
+    const path = s.adventures.current;
+    sheetLibrary.choices = s.adventures.sheetStyles?.[path ?? ''] ?? {};
+    sheetLibrary.save = opts.displays
+      ? (system, choice) => void dispatch('adventures', 'setSheetStyle', { path, system, choice: $state.snapshot(choice) })
+      : undefined;
     sheetLibrary.themes = s.vault.sheetThemes ?? [];
     setSystemsOff(s.vault.systemsOff);
     setHotkeys(s.vault.hotkeys);

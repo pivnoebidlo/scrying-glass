@@ -3,6 +3,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { resolveSheetStyle } from '../shared/sheetTheme';
 import { adventureTheme, currentSystem, visibleIn } from '../shared/adventures';
 import { refKey, type Card, type CardRef, type CardScope } from '../shared/cards';
 import { entryTitle, parseEntry, searchKey, type BuiltinBook, type Entry } from '../shared/compendium';
@@ -344,7 +345,12 @@ function viewFor(link: Link, remote = false): PlayerView | null {
   const card = link && cardOf(link);
   if (!card) return null;
   const state = deps.state();
-  const pack = state.vault.systems.find((p) => p.id === card.system);
+  const original = state.vault.systems.find((p) => p.id === card.system);
+  const choice = state.adventures.sheetStyles?.[state.adventures.current ?? '']?.[card.system];
+  const pack = original && {
+    ...original,
+    sheetTheme: resolveSheetStyle(choice, original.sheetTheme, state.vault.sheetThemes).theme,
+  };
   const live = remote ? null : playerLive(state.initiative, { scope: link.scope, id: link.id });
   const lss = remote ? undefined : phoneSheet(link, card);
   const max = !remote && !lss && card.kind === 'character' && localHealthMax(link);

@@ -14,6 +14,7 @@ export interface SheetHealth extends Health {
 export interface SheetUsage {
   // A player's page: what only the GM changes is not offered.
   player?: boolean;
+  playerTheme?: import('../../shared/sheetTheme').SheetTheme;
   hpInHeader?: boolean;
   lss?(nonce: string, command: import('../../shared/lssRoom').CombatCommand): Promise<import('../../shared/lssRoom').HealthResult>;
   // The players' screen: the table's values without anything to press.

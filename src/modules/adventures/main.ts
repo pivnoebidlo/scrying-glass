@@ -1,5 +1,6 @@
 // Приключения: какие папки первого уровня — приключения и какое из них сейчас открыто.
 // Остальные модули фильтруют по нему то, что показывают (см. shared/adventures.ts).
+import { readSheetTheme, type SheetChoice } from '../../shared/sheetTheme';
 import * as fs from 'node:fs';
 import { defineModule, type ModuleContext } from '../../shared/module';
 import { isTheme, type ThemeSetting } from '../../shared/vault';
@@ -21,10 +22,11 @@ function sync(s: AdventuresState, ctx: ModuleContext): AdventuresState {
 }
 
 // Supplements, the supplements adventures use and the recent list — of the folders still on the list.
-function kept(s: AdventuresState, list: string[]): Pick<AdventuresState, 'supplements' | 'uses' | 'recent'> {
+function kept(s: AdventuresState, list: string[]): Pick<AdventuresState, 'supplements' | 'uses' | 'recent' | 'sheetStyles'> {
   const on = (a: string) => list.includes(a);
   return {
     recent: s.recent?.filter(on),
+    sheetStyles: s.sheetStyles && Object.fromEntries(Object.entries(s.sheetStyles).filter(([a]) => !a || on(a))),
     supplements: s.supplements && Object.fromEntries(Object.entries(s.supplements).filter(([a]) => on(a))),
     uses: s.uses && Object.fromEntries(Object.entries(s.uses).filter(([a]) => on(a)).map(([a, b]) => [a, b.filter(on)])),
   };
@@ -81,6 +83,17 @@ export default defineModule({
     // Ролевая система приключения (path: null — всего хранилища и общего).
     setSystem(s, { path, system }: { path: string | null; system: string }) {
       return { ...s, systems: { ...s.systems, [path ?? '']: system } };
+    },
+
+    setSheetStyle(s, { path, system, choice }: { path: string | null; system: string; choice: SheetChoice }) {
+      if (path !== s.current || !system) return s;
+      const custom = readSheetTheme(choice.custom);
+      const selected = choice.selected;
+      if (selected === 'custom' && !custom) return s;
+      if (!['pack', 'custom', 'plain'].includes(selected) && !/^addon:[a-z0-9][a-z0-9-]{0,40}$/.test(selected)) return s;
+      const key = path ?? '';
+      const styles = { ...s.sheetStyles?.[key], [system]: { selected, custom } };
+      return { ...s, sheetStyles: { ...s.sheetStyles, [key]: styles } };
     },
 
     // The adventure's theme (path: null — the whole vault's; theme: null — the one of the settings).

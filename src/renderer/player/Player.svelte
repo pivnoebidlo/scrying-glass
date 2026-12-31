@@ -53,6 +53,7 @@
   }
   sheetUsage.host = {
     player: true,
+    get playerTheme() { return view?.pack?.sheetTheme; },
     get hpInHeader() { return headerHp; },
     async lss(nonce, command) {
       if (lost || gone || view?.relay || view?.lss?.controls?.nonce !== nonce) return 'unavailable';
