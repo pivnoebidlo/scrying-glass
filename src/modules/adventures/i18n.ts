@@ -2,7 +2,7 @@
 import type { Messages } from '../../shared/i18n/core';
 
 export const en = {
-  'adv.sheetAddons': "Optional sheet theme for systems made with the builder",
+  'adv.sheetAddons': "Optional character sheet theme for D&D 5e and systems made with the builder",
   'adv.contentFromFile': "System data from a file…",
   'adv.contentFromFileHint': "Install the data of a system (.sgcontent) or a sheet theme",
   'adv.contentHas': "Data of the system: built-in creatures — {cards}, compendium books — {books}",
@@ -118,7 +118,7 @@ export const en = {
 };
 
 export const ru: Messages<typeof en> = {
-  'adv.sheetAddons': "Дополнительная тема листа для систем из конструктора",
+  'adv.sheetAddons': "Дополнительная тема листа для D&D 5e и систем из конструктора",
   'adv.contentFromFile': "Данные системы из файла…",
   'adv.contentFromFileHint': "Установить данные системы (.sgcontent) или тему листа",
   'adv.contentHas': "Данные системы: встроенных существ — {cards}, книг справочника — {books}",

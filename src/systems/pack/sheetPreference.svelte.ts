@@ -1,4 +1,5 @@
-import type { InstalledTheme, SheetChoice } from '../../shared/sheetTheme';
+import type { SheetUsage } from '../../renderer/lib/sheetusage.svelte';
+import { resolveSheetStyle, type InstalledTheme, type SheetChoice, type SheetTheme } from '../../shared/sheetTheme';
 
 // Only the GM window connects this to the adventure. Phones receive the resolved style.
 export const sheetLibrary = $state<{
@@ -6,3 +7,9 @@ export const sheetLibrary = $state<{
   choices: Record<string, SheetChoice>;
   save?: (system: string, choice: SheetChoice) => void;
 }>({ themes: [], choices: {} });
+
+export function sheetStyleFor(system: string, original: SheetTheme | undefined, host: SheetUsage | null, draft: boolean) {
+  if (draft) return { selected: 'pack', theme: original };
+  if (host?.player) return { selected: 'pack', theme: host.playerTheme };
+  return resolveSheetStyle(sheetLibrary.choices[system], original, sheetLibrary.themes);
+}

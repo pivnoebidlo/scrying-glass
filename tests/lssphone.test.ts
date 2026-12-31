@@ -120,6 +120,27 @@ it('follows the adventure theme on local sheets even without LSS', async () => {
   expect(source.view(token('Hero'))?.theme).toBe('space');
 });
 
+it('sends the adventure sheet style to local and LSS characters without sharing the GM palette', async () => {
+  const { token, state } = await setup();
+  const theme = { paper: '#fffafa', ink: '#112233', trim: '#221100', glow: '#cc9933', accent: '#aa0033', font: 'serif' as const };
+  state.vault.sheetThemes = [{ id: 'sun', title: 'Sun', theme }];
+  const choice = { selected: 'addon:sun', custom: { ...theme, paper: '#ff00ff' } };
+  state.adventures.sheetStyles = { Game: { [system]: choice } };
+  for (const name of ['Local', 'Hero']) {
+    const view = source.view(token(name))!;
+    expect(view.sheetTheme).toEqual(theme);
+    expect(view.pack).toBeUndefined();
+    expect(JSON.stringify(view)).not.toContain('#ff00ff');
+  }
+  expect(source.view(token('Hero'))?.lss?.details.slots).toMatchObject([{ filled: 2 }]);
+  choice.selected = 'plain';
+  expect(source.view(token('Hero'))?.sheetTheme).toBeUndefined();
+  choice.selected = 'custom';
+  expect(source.view(token('Local'))?.sheetTheme).toEqual(choice.custom);
+  state.adventures.current = null;
+  expect(source.view(token('Local'))?.sheetTheme).toBeUndefined();
+});
+
 it('projects only the linked player outside combat, without exposing room credentials or local GM data', async () => {
   const { token, ref } = await setup();
   const view = source.view(token('Hero'))!;

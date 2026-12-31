@@ -1,5 +1,11 @@
 /* Pack themes use the same pack fields and roll controls on the tabletop and phone. */
-.sheet.pack-themed {
+.sheet.sheet-themed {
+  --bg-primary: var(--paper);
+  --bg-hover: color-mix(in srgb, var(--ink) 9%, var(--paper));
+  --bg-active: color-mix(in srgb, var(--ink) 14%, var(--paper));
+  --text-faint: color-mix(in srgb, var(--ink) 70%, var(--paper));
+  --accent-hover: color-mix(in srgb, var(--sheet-accent) 70%, var(--ink));
+  --accent-soft: color-mix(in srgb, var(--sheet-accent) 14%, var(--paper));
   --bg-secondary: color-mix(in srgb, var(--ink) 7%, var(--paper));
   --text-normal: var(--ink);
   --text-muted: color-mix(in srgb, var(--ink) 80%, var(--paper));
@@ -16,7 +22,7 @@
   border: 1px solid color-mix(in srgb, var(--trim) 50%, var(--paper));
   box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--border);
 }
-.pack-themed .sigil {
+.sheet-themed .sigil {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -24,15 +30,15 @@
   text-align: center;
   margin-bottom: 12px;
 }
-.pack-themed .sigil::before, .pack-themed .sigil::after, .pack-themed section h3::after {
+.sheet-themed .sigil::before, .sheet-themed .sigil::after, .pack-themed section h3::after {
   content: '';
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--trim));
 }
-.pack-themed .sigil::after, .pack-themed section h3::after { transform: scaleX(-1); }
-.pack-themed .sigil svg { grid-area: 1 / 2; }
-.pack-themed .sigil::after { grid-area: 1 / 3; }
-.pack-themed .sigil :is(strong, h1) {
+.sheet-themed .sigil::after, .pack-themed section h3::after { transform: scaleX(-1); }
+.sheet-themed .sigil svg { grid-area: 1 / 2; }
+.sheet-themed .sigil::after { grid-area: 1 / 3; }
+.sheet-themed .sigil :is(strong, h1) {
   margin: 0;
   grid-column: 1 / -1;
   font: normal clamp(23px, 5cqi, 32px)/1.2 var(--heading);
@@ -99,4 +105,22 @@
   }
   .pack-themed section .field > .dots { flex-shrink: 0; max-width: 60%; }
   .pack-themed section:not(:has(.field > .boxes)) .field:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+.sheet-themed.native-sheet .vitals > * { flex: 1 1 84px; min-width: 0; }
+.sheet-themed.native-sheet .vital .l { text-align: center; overflow-wrap: anywhere; }
+.sheet-themed.native-sheet .meta { text-align: center; }
+.sheet-themed.native-sheet :is(.vital, .ability) {
+  border-radius: 3px;
+  background: var(--bg-secondary);
+}
+.sheet-themed.native-sheet :is(.vital .v, .ability .mod, .level-heading, h4) {
+  font-family: var(--heading);
+}
+.sheet-themed.native-sheet :is(.ability .abbr, .vital .l, h4) { color: var(--trim); }
+.sheet-themed.native-sheet .tabs button.active { background: var(--accent-soft); }
+.sheet-themed.native-sheet :focus-visible { outline: 2px solid var(--trim); outline-offset: 1px; }
+@container (max-width: 550px) {
+  .sheet-themed.native-sheet .abilities { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sheet-themed.native-sheet .cols { grid-template-columns: minmax(0, 1fr); }
 }

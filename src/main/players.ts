@@ -347,6 +347,8 @@ function viewFor(link: Link, remote = false): PlayerView | null {
   const state = deps.state();
   const original = state.vault.systems.find((p) => p.id === card.system);
   const choice = state.adventures.sheetStyles?.[state.adventures.current ?? '']?.[card.system];
+  const nativeSheet = !original && systemOf(card.system).supportsSheetTheme?.(card.stats);
+  const sheetTheme = nativeSheet ? resolveSheetStyle(choice, undefined, state.vault.sheetThemes).theme : undefined;
   const pack = original && {
     ...original,
     sheetTheme: resolveSheetStyle(choice, original.sheetTheme, state.vault.sheetThemes).theme,
@@ -375,6 +377,7 @@ function viewFor(link: Link, remote = false): PlayerView | null {
     card: playerCard(card),
     ...(lss ? { lss } : {}),
     ...(health ? { health } : {}),
+    ...(sheetTheme ? { sheetTheme } : {}),
     ...(pack ? { pack: remote ? { ...pack, compendium: undefined } : pack } : {}),
     // Not the path: the name of a folder can say more than the GM wants.
     portrait: !remote && card.portraits[0] ? createHash('sha1').update(card.portraits[0]).digest('hex').slice(0, 10) : null,

@@ -139,6 +139,8 @@ export interface PlayerView {
   card: Card;
   // The system pack of the card (a pack system's sheet needs it).
   pack?: SystemPack;
+  // Built-in sheets have no pack to carry the GM's resolved theme.
+  sheetTheme?: import('./sheetTheme').SheetTheme;
   // A key of the picture (it changes with the picture); null — no portrait.
   portrait: string | null;
   live: PlayerLive | null;

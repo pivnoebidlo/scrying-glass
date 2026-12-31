@@ -53,7 +53,7 @@
   }
   sheetUsage.host = {
     player: true,
-    get playerTheme() { return view?.pack?.sheetTheme; },
+    get playerTheme() { return sheetTheme; },
     get hpInHeader() { return headerHp; },
     async lss(nonce, command) {
       if (lost || gone || view?.relay || view?.lss?.controls?.nonce !== nonce) return 'unavailable';
@@ -184,6 +184,7 @@
     return () => document.removeEventListener('visibilitychange', wake);
   });
 
+  const sheetTheme = $derived(view?.pack?.sheetTheme ?? view?.sheetTheme);
   const { live, headerHp } = $derived(phoneCombat(view));
   const active = $derived(!view?.relay && !view?.lss ? view?.sheetConditions : undefined);
   const focusPrompt = $derived.by(() => {
@@ -209,10 +210,10 @@
     <p class="center">{lost ? t('pl.page.lost') : t('pl.page.wait')}</p>
   {:else}
     {#if lost}<div class="lost" role="status">{t('pl.page.lost')}</div>{/if}
-    {#if !view.pack?.sheetTheme || view.portrait}
-      <header class:portraitOnly={!!view.pack?.sheetTheme}>
+    {#if !sheetTheme || view.portrait}
+      <header class:portraitOnly={!!sheetTheme}>
         {#if view.portrait}<img src="{api('portrait')}?v={view.portrait}" alt="" />{/if}
-        {#if !view.pack?.sheetTheme}<h1>{view.card.name}</h1>{/if}
+        {#if !sheetTheme}<h1>{view.card.name}</h1>{/if}
       </header>
     {/if}
     {#if view.lss}

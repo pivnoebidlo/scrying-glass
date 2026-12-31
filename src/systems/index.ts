@@ -33,6 +33,8 @@ export interface SystemDef {
   // Stats of different shapes by the kind of card (D&D: a character's sheet, a stat block for the rest): changing
   // the kind to another shape starts the stats anew. None — one shape for every kind.
   shape?: { ofKind(kind: CardKind): string; ofStats(stats: unknown): string };
+  // Only cards rendered in a SheetFrame can replace the default phone heading.
+  supportsSheetTheme?(stats: unknown): boolean;
 }
 
 export const systems: SystemDef[] = PLUGINS.flatMap((p) => p.systems);

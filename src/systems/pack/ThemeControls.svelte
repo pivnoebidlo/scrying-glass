@@ -5,11 +5,11 @@
   import { palette, type SheetTheme } from '../../shared/sheetTheme';
 
   let { pack, theme, change }: {
-    pack: SystemPack;
+    pack?: SystemPack;
     theme: SheetTheme;
     change: (next: SheetTheme) => void;
   } = $props();
-  const tracks = $derived(pack.sections.flatMap(s => s.fields).filter(f => f.type === 'track' && !f.hidden));
+  const tracks = $derived(pack?.sections.flatMap(s => s.fields).filter(f => f.type === 'track' && !f.hidden) ?? []);
 </script>
 
 <div class="palette">

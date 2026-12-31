@@ -2,10 +2,8 @@
      card's language. A field with a roll is a button (Shift — advantage, Alt — disadvantage, where it matters); a list
      with a roll rolls by its rows. -->
 <script lang="ts">
-  import './sheetTheme.css';
-  import { sheetLibrary } from './sheetPreference.svelte';
-  import { baseTheme, resolveSheetStyle } from '../../shared/sheetTheme';
-  import ThemeControls from './ThemeControls.svelte';
+  import SheetFrame from '../SheetFrame.svelte';
+  import { sheetStyleFor } from './sheetPreference.svelte';
   import { indexSheet, type SheetLink } from '../../renderer/lib/sheetnav.svelte';
   import { t } from '../../renderer/lib/i18n.svelte';
   import type { Card } from '../../shared/cards';
@@ -157,14 +155,7 @@
   const inlineCell = (c: ColumnDef, v: unknown) => (c.signed && typeof v === 'number' ? signedNum(v) : cell_(v));
   const cell_ = (v: unknown) => (Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? '' : String(v));
   // Tabs of the card: remembered while the card is open.
-  const choice = $derived(sheetLibrary.choices[pack?.id ?? '']);
-  const style = $derived(resolveSheetStyle(choice, pack?.sheetTheme, sheetLibrary.themes));
-  const selected = $derived(style.selected);
-  const theme = $derived(draft ? draft.sheetTheme : host?.player ? host.playerTheme : style.theme);
-  function chooseStyle(selected: string) {
-    const custom = choice?.custom ?? (selected === 'custom' ? theme ?? baseTheme : undefined);
-    sheetLibrary.save?.(pack.id, { selected, custom });
-  }
+  const theme = $derived(sheetStyleFor(pack?.id ?? '', pack?.sheetTheme, host, !!draft).theme);
   const ordered = $derived.by(() => {
     const first = theme?.first;
     if (!first?.length) return sections;
@@ -317,37 +308,7 @@
 {/snippet}
 
 {#if pack}
-  {#if !draft && !host?.view && !host?.player && sheetLibrary.save}
-    <label class="theme-choice">
-      {t('pack.sheetStyle')}
-      <select value={selected} onchange={e => chooseStyle(e.currentTarget.value)}>
-        <option value="pack">{pack.sheetTheme ? t('pack.packStyle') : t('pack.plainStyle')}</option>
-        {#if pack.sheetTheme || selected === 'plain'}<option value="plain">{t('pack.plainStyle')}</option>{/if}
-        {#each sheetLibrary.themes as item (item.id)}
-          <option value={'addon:' + item.id}>{item.title}</option>
-        {/each}
-        <option value="custom">{t('pack.custom')}</option>
-      </select>
-    </label>
-    {#if selected === 'custom' && theme}
-      <ThemeControls {pack} {theme} change={custom => sheetLibrary.save?.(pack.id, { selected, custom })} />
-    {/if}
-  {/if}
-  <article class="sheet" class:pack-themed={!!theme}
-    style:--paper={theme?.paper} style:--ink={theme?.ink} style:--trim={theme?.trim}
-    style:--glow={theme?.glow} style:--sheet-accent={theme?.accent}
-    style:--heading={theme?.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif'}>
-    {#if theme}
-      <header class="sigil">
-        {#if theme.outline || theme.fill}
-          <svg aria-hidden="true" viewBox="0 0 100 48" width="92" height="44">
-            {#if theme.outline}<path d={theme.outline} fill="none" stroke="currentColor"/>{/if}
-            {#if theme.fill}<path d={theme.fill} fill={theme.accent}/>{/if}
-          </svg>
-        {/if}
-        {#if host?.player}<h1>{card.name}</h1>{:else}<strong>{card.name}</strong>{/if}
-      </header>
-    {/if}
+  <SheetFrame name={card.name} system={pack.id} {pack} draft={!!draft}>
     {#if asking}
       {@const f = sections.flatMap((x) => x.fields).find((x) => x.key === asking!.key)}
       {@const pairs = pairsOf(f)}
@@ -476,21 +437,10 @@
       <div data-jump="inventory"></div>
       <Inventory {card} />
     {/if}
-  </article>
+  </SheetFrame>
 {/if}
 
 <style>
-  .theme-choice {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    max-width: 760px;
-    gap: 8px;
-    margin-bottom: 6px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
   .ask {
     position: sticky;
     top: 0;
@@ -525,11 +475,6 @@
   }
   .ask .break {
     flex-basis: 100%;
-  }
-  .sheet {
-    max-width: 760px;
-    line-height: 1.45;
-    user-select: text;
   }
   h3 {
     margin: 14px 0 6px;

@@ -26,6 +26,7 @@ const dnd = (id: 'dnd5e-2024' | 'dnd5e-2014', title: string, short: string): Sys
   rest: restRule(id),
   healthMax: stats => character.isCharacter(stats) ? stats.hpMax : undefined,
   tracker: dndTracker,
+  supportsSheetTheme: character.isCharacter,
   shape: { ofKind: (kind) => (kind === 'character' ? 'sheet' : 'block'), ofStats: (s) => (character.isCharacter(s) ? 'sheet' : 'block') },
 });
 

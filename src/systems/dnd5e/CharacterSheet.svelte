@@ -1,5 +1,6 @@
 <!-- Лист персонажа D&D 5e для мастера: шапка с главным и вкладки, как в Long Story Short. -->
 <script lang="ts">
+  import SheetFrame from '../SheetFrame.svelte';
   import { hotkeyLabel } from '../../shared/hotkeys';
   import { t } from '../../renderer/lib/i18n.svelte';
   import { labels } from '../../shared/i18n';
@@ -214,7 +215,7 @@
   {/if}
 {/snippet}
 
-<article class="sheet">
+<SheetFrame name={card.name} system={card.system}>
   <p class="meta">
     {[classes, c.race, c.background, c.alignment, c.size ? sizeText({ size: [c.size] } as never, 'ru') : ''].filter(Boolean).join(' · ')}
     {#if c.player}<span class="faint">{t('dnd.sh.player', { name: c.player })}</span>{/if}
@@ -435,7 +436,7 @@
     {#if has('quests')}<h4>{TEXT_TITLES.quests}</h4><div class="text">{@html markdown(c.text.quests!)}</div>{/if}
     {#each c.notes ?? [] as n, i (i)}<h4>{n.title}</h4><div class="text">{@html markdown(n.text)}</div>{/each}
   {/if}
-</article>
+</SheetFrame>
 
 {#snippet number(field: Field, value: number, label: string, score = false)}
   {#if local}
@@ -468,11 +469,6 @@
   .roll:hover {
     background: var(--accent);
     color: var(--on-accent);
-  }
-  .sheet {
-    max-width: 820px;
-    line-height: 1.5;
-    user-select: text;
   }
   .room-values:not(:empty) { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .room-values button { padding: 3px 8px; border-radius: var(--radius-s); background: var(--accent-soft); overflow-wrap: anywhere; }
