@@ -209,10 +209,12 @@
     <p class="center">{lost ? t('pl.page.lost') : t('pl.page.wait')}</p>
   {:else}
     {#if lost}<div class="lost" role="status">{t('pl.page.lost')}</div>{/if}
-    <header>
-      {#if view.portrait}<img src="{api('portrait')}?v={view.portrait}" alt="" />{/if}
-      <h1>{view.card.name}</h1>
-    </header>
+    {#if !view.pack?.sheetTheme || view.portrait}
+      <header class:portraitOnly={!!view.pack?.sheetTheme}>
+        {#if view.portrait}<img src="{api('portrait')}?v={view.portrait}" alt="" />{/if}
+        {#if !view.pack?.sheetTheme}<h1>{view.card.name}</h1>{/if}
+      </header>
+    {/if}
     {#if view.lss}
       <div class="source" class:stale={lost || view.lss.stale} role="status">
         {t(lost || view.lss.stale ? 'pl.page.lssStale' : view.lss.controls ? 'pl.page.lssEdit' : 'pl.page.lssLive')}
@@ -293,6 +295,7 @@
     gap: 12px;
     margin-bottom: 10px;
   }
+  header.portraitOnly { justify-content: center; }
   header img {
     width: 56px;
     height: 56px;

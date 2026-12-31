@@ -337,7 +337,7 @@
     style:--paper={theme?.paper} style:--ink={theme?.ink} style:--trim={theme?.trim}
     style:--glow={theme?.glow} style:--sheet-accent={theme?.accent}
     style:--heading={theme?.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif'}>
-    {#if theme && (!host?.player || theme.outline || theme.fill)}
+    {#if theme}
       <header class="sigil">
         {#if theme.outline || theme.fill}
           <svg aria-hidden="true" viewBox="0 0 100 48" width="92" height="44">
@@ -345,7 +345,7 @@
             {#if theme.fill}<path d={theme.fill} fill={theme.accent}/>{/if}
           </svg>
         {/if}
-        {#if !host?.player}<strong>{card.name}</strong>{/if}
+        {#if host?.player}<h1>{card.name}</h1>{:else}<strong>{card.name}</strong>{/if}
       </header>
     {/if}
     {#if asking}

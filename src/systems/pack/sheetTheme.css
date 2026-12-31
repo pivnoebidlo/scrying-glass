@@ -32,7 +32,8 @@
 .pack-themed .sigil::after, .pack-themed section h3::after { transform: scaleX(-1); }
 .pack-themed .sigil svg { grid-area: 1 / 2; }
 .pack-themed .sigil::after { grid-area: 1 / 3; }
-.pack-themed .sigil strong {
+.pack-themed .sigil :is(strong, h1) {
+  margin: 0;
   grid-column: 1 / -1;
   font: normal clamp(23px, 5cqi, 32px)/1.2 var(--heading);
   letter-spacing: .04em;
