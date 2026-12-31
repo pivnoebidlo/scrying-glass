@@ -5,7 +5,8 @@
 // write request is signed. An adventure in the repository is «author + id»: two authors may publish the same
 // adventure, each gets an entry of their own; a new version from the same key replaces the old one.
 //
-// No imports here: the service runs this file as is (Node type stripping).
+// The service runs the shared files as-is with Node type stripping.
+import { readThemeListing, type ThemeListing } from './sheetTheme.ts';
 
 export const REPO_API = 1;
 // The app's own repository (Settings → Community: the GM may turn it off and add others).
@@ -31,6 +32,7 @@ export interface RepoEntry {
   // 'assets', the entry id — the pack's id; service 0.10.0, feature 'assets'); none — an adventure (.sgpack). `system` of a bestiary — the
   // system of its cards; of content — the family it is for.
   kind?: EntryKind;
+  theme?: ThemeListing;
   // What a supplement is about: bestiary, spells, items, rules, collection (shared/adventures.ts SUPPLEMENT_KINDS).
   subkind?: string;
   // What it can't do without: other entries of the same repository (the system its adventure is for, the
@@ -77,6 +79,7 @@ export interface PublishRequest {
   // Bytes of the cover picture (JPEG), none — no cover.
   cover?: number;
   kind?: EntryKind;
+  theme?: ThemeListing;
   subkind?: string;
   needs?: Need[];
 }
@@ -92,8 +95,8 @@ export interface Need {
 }
 export const MAX_NEEDS = 16;
 
-export type EntryKind = 'system' | 'bestiary' | 'supplement' | 'content' | 'assets';
-export const ENTRY_KINDS: EntryKind[] = ['system', 'bestiary', 'supplement', 'content', 'assets'];
+export type EntryKind = 'system' | 'bestiary' | 'supplement' | 'content' | 'assets' | 'theme';
+export const ENTRY_KINDS: EntryKind[] = ['system', 'bestiary', 'supplement', 'content', 'assets', 'theme'];
 const SUBKIND_RE = /^[a-z]{1,20}$/;
 
 export interface PublishTicket {
@@ -155,9 +158,12 @@ export function checkPublish(x: unknown): PublishRequest | string {
   if (typeof o['system'] !== 'string' || !SYSTEM_RE.test(o['system'])) return 'system';
   if (typeof o['lang'] !== 'string' || !LANG_RE.test(o['lang'])) return 'lang';
   if (typeof o['size'] !== 'number' || !(o['size'] > 0)) return 'size';
+  const theme = o['kind'] === 'theme' ? readThemeListing(o['theme']) : undefined;
+  if (o['kind'] === 'theme' && (!theme || o['system'] !== 'sheet-themes')) return 'theme';
   const cover = o['cover'];
   if (cover !== undefined && (typeof cover !== 'number' || !(cover > 0) || cover > LIMITS.cover)) return 'cover';
   return {
+    ...(theme ? { theme } : {}),
     ts: o['ts'],
     id: o['id'],
     title,
@@ -266,3 +272,12 @@ export function matchesQuery(e: Pick<RepoEntry, 'title' | 'description' | 'autho
 
 // A short readable form of an author's key: the first characters, like a git hash.
 export const shortKey = (author: string) => author.slice(0, 8);
+
+export interface PublishTheme {
+  source: string;
+  id?: string;
+  title: string;
+  description: string;
+  lang: string;
+  theme: ThemeListing;
+}

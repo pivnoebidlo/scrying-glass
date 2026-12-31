@@ -6,7 +6,7 @@ name: Repository service image
 on:
   push:
     branches: [main]
-    paths: ['server/**', 'src/shared/repo.ts', '.github/workflows/repo-image.yml']
+    paths: ['server/**', 'src/shared/repo.ts', 'src/shared/sheetTheme.ts', '.github/workflows/repo-image.yml']
     tags: ['repo-v*']
   workflow_dispatch:
 

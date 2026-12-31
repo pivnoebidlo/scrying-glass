@@ -3,6 +3,10 @@
   "version": 1,
   "id": "engraving-sheet",
   "title": "Гравюра / Engraving",
-  "family": "universal",
-  "release": 1
+  "family": "sheet-themes",
+  "release": 2,
+  "themeSystems": [
+    "dnd5e-2014",
+    "dnd5e-2024"
+  ]
 }

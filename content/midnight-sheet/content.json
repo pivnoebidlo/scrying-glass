@@ -3,6 +3,9 @@
   "version": 1,
   "id": "midnight-sheet",
   "title": "Полночь / Midnight",
-  "family": "universal",
-  "release": 1
+  "family": "sheet-themes",
+  "release": 2,
+  "themeSystems": [
+    "vtm5"
+  ]
 }

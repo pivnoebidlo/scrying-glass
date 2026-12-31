@@ -1,0 +1,11 @@
+{
+  "scryingGlass": "content",
+  "version": 1,
+  "id": "westgame-sheet",
+  "title": "Последний патрон",
+  "family": "sheet-themes",
+  "release": 1,
+  "themeSystems": [
+    "fate-core"
+  ]
+}

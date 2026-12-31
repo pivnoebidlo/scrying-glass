@@ -3,6 +3,11 @@
      description, download or update; the GM's own — take down; others' — complain. The admin of a repository sees
      complaints and takes any entry down. Opens on repo.browsing (openRepo). -->
 <script lang="ts">
+  import ThemePreview from './ThemePreview.svelte';
+  import PublishTheme from './PublishTheme.svelte';
+  import { themeFits } from '../../../shared/sheetTheme';
+  import { sheetLibrary } from '../../../systems/pack/sheetPreference.svelte';
+  import { currentSystem } from '../../../shared/adventures';
   import Lead from '../../../renderer/lib/Lead.svelte';
   import { SUPPLEMENT_KINDS, type SupplementKind } from '../../../shared/adventures';
   import ContextMenu, { menuAt, type MenuItem } from '../../../renderer/lib/ContextMenu.svelte';
@@ -18,7 +23,18 @@
 
   let query = $state('');
   let source = $state('');
-  let system = $state('');
+  function preferredSystem(candidate = '') {
+    const state = store.state;
+    const id = candidate || (state.adventures.current ? currentSystem(state.adventures) : '');
+    return enabledSystems().some(s => s.id === id && (s.supportsSheetTheme || state.vault.systems.some(p => p.id === id))) ? id : '';
+  }
+  let system = $state(repo.startWhat === 'themes' ? preferredSystem(repo.startSystem) : '');
+  let includeUniversal = $state(false);
+  let publishing = $state<Found | true | null>(null);
+  function chooseKind(id: What) {
+    if (id === 'themes' && what !== 'themes') system = preferredSystem(system);
+    what = id;
+  }
   let lang = $state('');
   let show = $state<'all' | 'updates' | 'installed' | 'mine' | 'reported' | 'blocked'>(repo.startShow);
   // Adventures or system packs.
@@ -38,6 +54,7 @@
       return pack && store.state.vault.systems.some((p) => p.id === pack && p.own) ? () => (repo.publishSystem = pack) : null;
     }
     if (e.kind === 'bestiary') return repo.info?.bestiaries.published[e.id] ? () => (repo.publishBestiary = true) : null;
+    if (e.kind === 'theme') return () => (publishing = e);
     if (e.kind === 'content') return null;
     const folder = Object.entries(store.state.repo.published).find(([, m]) => m.id === e.id)?.[0];
     return folder && store.state.vault.tree?.folders.some((f) => f.path === folder) ? () => (repo.publish = folder) : null;
@@ -96,6 +113,11 @@
       fits: (e) => e.kind === 'system' || e.kind === 'content',
     },
     {
+      id: 'themes',
+      get title() { return t('repo.whatThemes'); },
+      fits: e => e.kind === 'theme',
+    },
+    {
       id: 'assets',
       get title() {
         return t('repo.whatAssets');
@@ -109,7 +131,9 @@
       // Adventures of systems turned off are nowhere to be seen (but the GM's own are).
       .filter((e) => e.kind === 'system' || e.author === me || enabled.some((s) => s.id === e.system) || !systems.some((s) => s.id === e.system))
       .filter((e) => !source || e.source === source)
-      .filter((e) => e.kind === 'system' || e.kind === 'assets' || !system || e.system === system || (e.kind === 'content' && (e.system === 'universal' || e.system === familyOf(system))))
+      .filter(e => e.kind === 'theme'
+        ? !!e.theme && (e.theme.systems.length ? !system || themeFits(e.theme.systems, system) : !system || includeUniversal)
+        : e.kind === 'system' || e.kind === 'assets' || !system || e.system === system || (e.kind === 'content' && (what === 'systems' || e.system === familyOf(system))))
       .filter((e) => !lang || e.lang === lang)
       .filter((e) => show !== 'mine' || e.author === me)
       .filter((e) => show !== 'installed' || installedVersion(e) > 0)
@@ -130,7 +154,14 @@
   };
   const date = (ms: number) => new Date(ms).toLocaleDateString(getLang(), { day: 'numeric', month: 'short', year: 'numeric' });
   // Under the title: the system of an adventure, «Game system», «Bestiary · its system».
+  function canApply(entry: Found) {
+    const id = currentSystem(app.adventures);
+    const installed = sheetLibrary.themes.find(item => item.id === contentIdOf(entry));
+    return !!installed && preferredSystem(id) === id && themeFits(installed.systems, id);
+  }
+  const themeScope = (e: Found) => e.theme?.systems.length ? e.theme.systems.map(systemTitle).join(', ') : t('repo.universal');
   const kindLine = (e: Found) =>
+    e.kind === 'theme' ? themeScope(e) :
     e.kind === 'system'
       ? t('repo.kindSystem')
       : e.kind === 'assets'
@@ -145,7 +176,7 @@
   const installedVersion = (e: Found) => {
     if (e.kind === 'system') return systemVersion(e);
     if (e.kind === 'bestiary') return bestiaryVersion(e);
-    if (e.kind === 'content') return contentVersion(e);
+    if (e.kind === 'content' || e.kind === 'theme') return contentVersion(e);
     if (e.kind === 'assets') return assetsVersion(e);
     const f = installedFolder(e);
     return f ? (app.repo.installed[f]?.version ?? 0) : 0;
@@ -153,6 +184,7 @@
 
   // Back where it was opened from: a section of the settings opens again.
   function close() {
+    if (publishing) { publishing = null; return; }
     repo.browsing = false;
     if (repo.backTo) openSettings(repo.backTo as never);
     repo.backTo = null;
@@ -163,6 +195,7 @@
   function onkey(e: KeyboardEvent) {
     if (e.key === 'Escape' && !dialogAbove()) return close();
     // ↑ ↓ — the previous / next entry, from the list or the search field (not from the other fields and lists).
+    if (publishing) return;
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || dialogAbove() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('select, textarea, [role="menu"]') || (el.closest('input') && !el.classList.contains('search'))) return;
@@ -181,13 +214,13 @@
     chosen = key(e);
     const have = installedVersion(e);
     const busy = !!repo.busy;
-    const get = have && have >= e.version ? t('repo.again') : have ? t('repo.update', { n: e.version }) : e.kind === 'system' ? t('repo.installSystem') : e.kind === 'bestiary' ? t('repo.installBestiary') : e.kind === 'content' ? t('repo.installContent') : e.kind === 'assets' ? t('repo.installAssets') : t('repo.download');
+    const get = have && have >= e.version ? t('repo.again') : have ? t('repo.update', { n: e.version }) : e.kind === 'system' ? t('repo.installSystem') : e.kind === 'bestiary' ? t('repo.installBestiary') : e.kind === 'theme' ? t('repo.installTheme') : e.kind === 'content' ? t('repo.installContent') : e.kind === 'assets' ? t('repo.installAssets') : t('repo.download');
     rowMenu = {
       ...menuAt(ev),
       items: [
         { label: get, icon: Download, disabled: busy, action: () => void install(e) },
         ...(e.kind === 'bestiary' && have ? [{ label: t('repo.removeBestiary'), icon: Trash2, disabled: busy, action: () => void removeBestiary(e) }] : []),
-        ...(e.kind === 'content' && contentIdOf(e) ? [{ label: t('repo.removeContent'), icon: Trash2, disabled: busy, action: () => void removeContent(contentIdOf(e)!, e.title) }] : []),
+        ...((e.kind === 'content' || e.kind === 'theme') && contentIdOf(e) ? [{ label: t('repo.removeContent'), icon: Trash2, disabled: busy, action: () => void removeContent(contentIdOf(e)!, e.title) }] : []),
         ...(editOf(e) ? [{ label: t('repo.edit'), icon: Pencil, disabled: busy, action: editOf(e)! }] : []),
         e.author === me
           ? { label: t('repo.unpublish'), icon: Trash2, danger: true, disabled: busy, action: () => void unpublish(e) }
@@ -205,7 +238,9 @@
     <header>
       <h2>{t('repo.browse')}</h2>
       <div class="spacer"></div>
-      {#if what === 'bestiaries'}
+      {#if what === 'themes'}
+        {#if !publishing}<button class="btn" onclick={() => publishing = true} disabled={!!repo.busy || !on.length}><CloudUpload size={14} /> {t('repo.publishTheme')}</button>{/if}
+      {:else if what === 'bestiaries'}
         <button class="btn" onclick={() => (repo.publishBestiary = true)} disabled={!!repo.busy || !on.length}><CloudUpload size={14} /> {t('repo.publishBestiary')}</button>
       {:else if current}
         <button class="btn" onclick={() => (repo.publish = current)} disabled={!!repo.busy || !on.length}>
@@ -218,14 +253,19 @@
       <button class="icon-btn" title={t('repo.close')} onclick={close}><X size={16} /></button>
     </header>
 
-    <!-- The same lists, always in their places: what doesn't apply is disabled, not hidden (nothing jumps). A new kind
-         of thing in the Community is one more option of «What». -->
+    {#if publishing}
+      <PublishTheme {system} {source} {lang} entry={publishing === true ? undefined : publishing} close={() => publishing = null} />
+    {:else}
+    <nav aria-label={t('repo.whatHint')}>
+      {#each KINDS as k (k.id)}
+        <button aria-pressed={what === k.id} onclick={() => chooseKind(k.id)}>
+          {k.title} <small>{found.filter(k.fits).length}</small>
+        </button>
+      {/each}
+    </nav>
     <div class="filters">
       <!-- svelte-ignore a11y_autofocus -->
       <input type="text" class="search" placeholder={t('repo.search')} bind:value={query} autofocus />
-      <select class="f" bind:value={what} title={t('repo.whatHint')}>
-        {#each KINDS as k (k.id)}<option value={k.id}>{k.title} ({found.filter(k.fits).length})</option>{/each}
-      </select>
       <select class="f" bind:value={show} title={t('repo.showHint')}>
         <option value="all">{t('repo.showAll')}</option>
         <option value="updates">{t('repo.showUpdates', { count: updates.length })}</option>
@@ -236,18 +276,21 @@
           <option value="blocked">{t('repo.showBlocked', { count: blocked.length })}</option>
         {/if}
       </select>
-      <select class="f" bind:value={system} disabled={what === 'systems' || what === 'assets'}>
+      <select class="f system" title={system ? systemTitle(system) : undefined} aria-label={t('repo.allSystems')} bind:value={system} disabled={what === 'systems' || what === 'assets'}>
         <option value="">{t('repo.allSystems')}</option>
-        {#each enabled as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
+        {#each enabled.filter(s => what !== 'themes' || s.supportsSheetTheme || app.vault.systems.some(p => p.id === s.id)) as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
       </select>
-      <select class="f" bind:value={lang}>
+      <select class="f" bind:value={lang} aria-label={t('repo.allLangs')}>
         <option value="">{t('repo.allLangs')}</option>
         {#each Object.entries(LANGS) as [id, title] (id)}<option value={id}>{title}</option>{/each}
       </select>
-      <select class="f" bind:value={source} disabled={on.length < 2}>
+      <select class="f" aria-label={t('repo.allSources')} bind:value={source} disabled={on.length < 2}>
         <option value="">{t('repo.allSources')}</option>
         {#each on as s (s.id)}<option value={s.id}>{sourceName(s)}</option>{/each}
       </select>
+      {#if what === 'themes' && system}
+        <label class="universal"><input type="checkbox" bind:checked={includeUniversal} /> {t('repo.includeUniversal')}</label>
+      {/if}
     </div>
 
     {#each failed as s (s.id)}
@@ -296,10 +339,10 @@
             {@const cover = e.cover ? coverOf(e) : null}
             {@const have = installedVersion(e)}
             <button class="item" class:on={picked && key(picked) === key(e)} onclick={() => (chosen = key(e))} oncontextmenu={(ev) => entryMenu(ev, e)}>
-              <span class="thumb">{#if cover}<img src={cover} alt="" />{:else}<ImageOff size={16} />{/if}</span>
+              {#if e.kind === 'theme' && e.theme}<ThemePreview theme={e.theme.style} small />{:else}<span class="thumb">{#if cover}<img src={cover} alt="" />{:else}<ImageOff size={16} />{/if}</span>{/if}
               <span class="text">
                 <span class="title">{e.title}</span>
-                <span class="meta faint">{kindLine(e)} · {langTitle(e.lang)} · {mb(e.size)}</span>
+                <span class="meta faint" class:compatibility={e.kind === 'theme'}>{kindLine(e)} · {langTitle(e.lang)} · {mb(e.size)}</span>
               </span>
               {#if reportsOf(e).length}<span class="badge warn" title={t('repo.admin.reports')}><Flag size={10} /> {reportsOf(e).length}</span>{/if}
               {#if have && have < e.version}<span class="badge new">{t('repo.newVersion')}</span>
@@ -329,19 +372,31 @@
               <span>{t('repo.downloads', { count: e.downloads })}</span>
               {#if on.length > 1}<span>{sourceTitle(e.source)}</span>{/if}
             </div>
+            {#if e.kind === 'theme' && e.theme}
+              <ThemePreview theme={e.theme.style} />
+              {#if e.description}<p class="desc">{e.description}</p>{/if}
+            {/if}
             <div class="actions">
+              {#if e.kind === 'theme' && have && current && canApply(e) && sheetLibrary.save}
+                {@const id = currentSystem(app.adventures)}
+                {@const selected = 'addon:' + contentIdOf(e)}
+                {@const active = sheetLibrary.choices[id]?.selected === selected}
+                <button class="btn primary" disabled={active} onclick={() => sheetLibrary.save?.(id, { selected, custom: sheetLibrary.choices[id]?.custom })}>
+                  {t(active ? 'repo.themeApplied' : 'repo.themeApply', { name: current })}
+                </button>
+              {/if}
               {#if have && have >= e.version}
                 <span class="faint">{t('repo.haveIt')}</span>
                 <button class="btn" disabled={!!repo.busy} onclick={() => install(e)}><Download size={14} /> {t('repo.again')}</button>
               {:else if have}
                 <button class="btn primary" disabled={!!repo.busy} onclick={() => install(e)}><Download size={14} /> {t('repo.update', { n: e.version })}</button>
               {:else}
-                <button class="btn primary" disabled={!!repo.busy} onclick={() => install(e)}><Download size={14} /> {e.kind === 'system' ? t('repo.installSystem') : e.kind === 'bestiary' ? t('repo.installBestiary') : e.kind === 'content' ? t('repo.installContent') : e.kind === 'assets' ? t('repo.installAssets') : t('repo.download')}</button>
+                <button class="btn primary" disabled={!!repo.busy} onclick={() => install(e)}><Download size={14} /> {e.kind === 'system' ? t('repo.installSystem') : e.kind === 'bestiary' ? t('repo.installBestiary') : e.kind === 'theme' ? t('repo.installTheme') : e.kind === 'content' ? t('repo.installContent') : e.kind === 'assets' ? t('repo.installAssets') : t('repo.download')}</button>
               {/if}
               {#if e.kind === 'bestiary' && have}
                 <button class="btn" disabled={!!repo.busy} onclick={() => removeBestiary(e)}><Trash2 size={14} /> {t('repo.removeBestiary')}</button>
               {/if}
-              {#if e.kind === 'content' && contentIdOf(e)}
+              {#if (e.kind === 'content' || e.kind === 'theme') && contentIdOf(e)}
                 <button class="btn" disabled={!!repo.busy} onclick={() => removeContent(contentIdOf(e)!, e.title)}><Trash2 size={14} /> {t('repo.removeContent')}</button>
               {/if}
               {#if editOf(e)}
@@ -388,10 +443,11 @@
                 </div>
               </div>
             {/if}
-            {#if e.description}<p class="desc">{e.description}</p>{/if}
+            {#if e.kind !== 'theme' && e.description}<p class="desc">{e.description}</p>{/if}
           </section>
         {/if}
       </div>
+    {/if}
     {/if}
   </div>
 </div>
@@ -432,6 +488,12 @@
   .spacer {
     flex: 1;
   }
+  nav { display:flex; flex:none; margin:0 18px 14px; gap:18px; border-bottom:1px solid var(--border); overflow:auto }
+  nav button { white-space:nowrap; border:0; border-bottom:2px solid transparent; background:none; padding:9px 0; color:var(--text-muted); cursor:pointer }
+  nav small { margin-left:3px; opacity:.8 }
+  nav button:hover { color:var(--text-normal) }
+  nav button[aria-pressed=true] { border-color:var(--accent); color:var(--accent-hover); font-weight:600 }
+  .universal { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--text-muted) }
   .filters {
     display: flex;
     flex-wrap: wrap;
@@ -441,13 +503,14 @@
     border-bottom: 1px solid var(--border);
   }
   .search {
-    flex: 1 1 220px;
+    flex: 1 1 175px;
     min-width: 0;
   }
   .f {
     flex: none;
-    width: 150px;
+    width: 140px;
   }
+  .f.system { width: 202px; text-overflow: ellipsis }
   .problem {
     display: flex;
     align-items: center;
@@ -493,8 +556,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 6px 8px;
-    border: 0;
+    padding: 9px 10px;
+    border: 1px solid transparent;
     border-radius: var(--radius-s);
     background: none;
     color: var(--text-normal);
@@ -504,7 +567,8 @@
     background: var(--bg-hover);
   }
   .item.on {
-    background: var(--bg-active);
+    background: var(--accent-soft);
+    border-color: var(--accent);
   }
   .thumb {
     display: grid;
@@ -540,6 +604,7 @@
   .text .meta {
     font-size: 12px;
   }
+  .text .compatibility { white-space: normal; overflow-wrap: anywhere; margin-top: 3px }
   .badge {
     flex: none;
     padding: 0 6px;

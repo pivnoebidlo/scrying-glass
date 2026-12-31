@@ -1,3 +1,4 @@
+import { baseTheme } from '../src/shared/sheetTheme';
 // The adventure repository: the protocol (shared/repo.ts), the service (server/) with an in-memory bucket and real
 // HTTP, and the pack checks that matter once packs come from strangers.
 import * as fs from 'node:fs';
@@ -266,6 +267,18 @@ describe('repository service', () => {
     expect(await ids('?kinds=adventure,system,bestiary,supplement,content')).toContain('dnd5e-srd-test01');
     expect((await catalog()).features).toContain('content');
     expect((await call('/api/v1/unpublish', { id: 'dnd5e-srd-test01' })).status).toBe(200);
+  });
+
+  it('lists sheet themes only for clients requesting them and preserves compatibility', async () => {
+    const theme = { systems: ['vtm5'], style: baseTheme };
+    const id = 'theme-test-1';
+    const result = await publish(80, me, { id, kind: 'theme', system: 'sheet-themes', theme });
+    expect(result.body).toMatchObject({ id, kind: 'theme', theme });
+    expect((await catalog()).features).toContain('themes');
+    expect((await catalog()).entries.some(e => e.id === id)).toBe(false);
+    const themes = await (await fetch(base + '/api/v1/catalog?kinds=theme')).json();
+    expect(themes.entries).toContainEqual(expect.objectContaining({ id, theme }));
+    expect((await call('/api/v1/unpublish', { id })).status).toBe(200);
   });
 
   it('packs of map assets: kept as their kind, listed only to apps that ask for them (0.111)', async () => {

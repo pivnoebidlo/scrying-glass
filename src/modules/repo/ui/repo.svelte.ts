@@ -10,7 +10,7 @@ import { OFFICIAL_AUTHOR, OFFICIAL_SOURCE, sourceOf, type Need, type SystemMark,
 // An entry of a catalog with the source it is in.
 export type Found = RepoEntry & { source: string };
 // The kinds of things in the Community (the «What» of the window).
-export type What = 'everything' | 'adventures' | 'supplements' | 'systems' | 'bestiaries' | 'assets';
+export type What = 'everything' | 'adventures' | 'supplements' | 'systems' | 'bestiaries' | 'assets' | 'themes';
 
 export const repo = $state({
   info: null as RepoInfo | null,
@@ -25,6 +25,7 @@ export const repo = $state({
   // The catalog window is open; the filter it opens with.
   browsing: false,
   startShow: 'all' as 'all' | 'updates',
+  startSystem: '',
   startWhat: 'everything' as What,
   // Opened from a section of the settings: closing goes back there.
   backTo: null as string | null,
@@ -135,7 +136,8 @@ async function work<T>(what: string, fn: () => Promise<T>): Promise<T | undefine
 }
 
 // Open the catalog window (on the updates of what was downloaded — after the launch notice).
-export function openRepo(show: 'all' | 'updates' = 'all', what: What = 'everything', from: string | null = null) {
+export function openRepo(show: 'all' | 'updates' = 'all', what: What = 'everything', from: string | null = null, system = '') {
+  repo.startSystem = system;
   repo.startShow = show;
   repo.startWhat = what;
   repo.backTo = from;
@@ -177,7 +179,7 @@ function haveVersion(source: string, n: Need): number {
   const best = (marks: ({ source?: string; id: string; version: number; author?: string } | undefined)[], mine: boolean) =>
     Math.max(0, ...marks.filter((m) => at(m, mine ? me ?? undefined : m?.author)).map((m) => m!.version));
   if (n.kind === 'system') return Math.max(best(Object.values(info?.systems.installed ?? {}), false), best(Object.values(info?.systems.published ?? {}), true));
-  if (n.kind === 'content') {
+  if (n.kind === 'content' || n.kind === 'theme') {
     const here = (marks: Record<string, SystemMark>) => Object.entries(marks).filter(([id]) => store.state.vault.content.some((c) => c.id === id)).map(([, m]) => m);
     return Math.max(best(here(info?.content.installed ?? {}), false), best(here(info?.content.published ?? {}), true));
   }
@@ -196,6 +198,7 @@ function providerOf(e: Found): Found | null {
 }
 
 export function needsOf(e: Found): NeedLine[] {
+  if (e.kind === 'theme') return [];
   if (!e.needs) {
     if (e.kind === 'system' || e.kind === 'content' || systemKnown(e.system)) return [];
     const p = providerOf(e);
@@ -259,12 +262,21 @@ export const contentVersion = (e: Found) => {
   return m && store.state.vault.content.some((c) => c.id === m[0]) ? m[1].version : 0;
 };
 
+export async function publishTheme(p: import('../../../shared/repo').PublishTheme) {
+  const entry = await work(t('repo.publishing', { name: p.title }), () => window.api.repoPublishTheme($state.snapshot(p)));
+  if (!entry) return false;
+  await loadInfo();
+  await loadCatalogs(p.source);
+  notice(t('repo.published', { name: entry.title, version: entry.version }));
+  return true;
+}
+
 export async function installContent(e: Found): Promise<boolean> {
   const { source, ...entry } = $state.snapshot(e) as Found;
   const m = await work(t('repo.downloading', { name: e.title }), () => window.api.repoInstallContent(source, entry));
   if (!m) return false;
   repo.info = await window.api.repoInfo();
-  notice(t('repo.contentInstalled', { name: e.title }));
+  notice(t(e.kind === 'theme' ? 'repo.themeInstalled' : 'repo.contentInstalled', { name: e.title }));
   return true;
 }
 
@@ -495,7 +507,7 @@ export async function install(e: Found, seen = new Set<string>()) {
 
 async function installOnly(e: Found) {
   if (e.kind === 'system') return installSystem(e);
-  if (e.kind === 'content') return installContent(e);
+  if (e.kind === 'content' || e.kind === 'theme') return installContent(e);
   if (e.kind === 'bestiary') return installBestiary(e);
   if (e.kind === 'assets') return installAssets(e);
   const old = installedFolder(e);

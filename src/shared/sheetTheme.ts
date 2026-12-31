@@ -31,7 +31,29 @@ export const baseTheme: SheetTheme = {
   paper: '#192432', ink: '#f0f3f5', accent: '#7cd6da', trim: '#e5c492', glow: '#285e75', font: 'serif',
 };
 
+// An explicit empty list means all systems with a themeable sheet.
+export interface ThemeListing {
+  systems: string[];
+  style: SheetTheme;
+}
+
+export function themeTargets(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length > 64 || !raw.every(id => typeof id === 'string' && /^[a-z0-9-]{1,32}$/.test(id))) return;
+  return [...new Set<string>(raw)];
+}
+
+export function readThemeListing(raw: unknown): ThemeListing | undefined {
+  if (!raw || typeof raw !== 'object') return;
+  const data = raw as Record<string, unknown>;
+  const style = readSheetTheme(data['style']);
+  const systems = themeTargets(data['systems']);
+  return style && systems ? { style, systems } : undefined;
+}
+
+export const themeFits = (targets: string[] | undefined, system: string) => !targets?.length || targets.includes(system);
+
 export interface InstalledTheme {
+  systems?: string[];
   id: string;
   title: string;
   theme: SheetTheme;
@@ -42,11 +64,11 @@ export interface SheetChoice {
   custom?: SheetTheme;
 }
 
-export function resolveSheetStyle(choice: SheetChoice | undefined, original?: SheetTheme, installed?: InstalledTheme[]) {
+export function resolveSheetStyle(choice: SheetChoice | undefined, original?: SheetTheme, installed?: InstalledTheme[], system = '') {
   const selected = choice?.selected;
   if (selected === 'plain') return { selected, theme: undefined };
   if (selected === 'custom' && choice?.custom) return { selected, theme: choice.custom };
-  const addon = installed?.find(item => 'addon:' + item.id === selected);
+  const addon = installed?.find(item => 'addon:' + item.id === selected && themeFits(item.systems, system));
   if (addon && selected) return { selected, theme: addon.theme };
   return { selected: 'pack', theme: original };
 }

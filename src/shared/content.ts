@@ -3,7 +3,7 @@
 // below), system/<id>.json (SystemPack, none for a plugin's family), bestiary/<system>.json (Card[]),
 // compendium/<system>.<lang>.json (BuiltinBook) and generators/<name>.json (GeneratorFile, shared/generators.ts). An app that doesn't know a folder of the ZIP leaves it out, so a
 // package can grow without a new manifest version. Pure: the core and the scripts use it.
-// No imports: the build scripts run it as it is.
+import { themeTargets } from './sheetTheme.ts';
 
 export const CONTENT_MANIFEST = 'content.json';
 export const CONTENT_EXT = '.sgcontent';
@@ -18,6 +18,7 @@ export interface ContentManifest {
   title: string;
   // The family of systems it is for (systems/index.ts).
   family: string;
+  themeSystems?: string[];
   // 1, 2, … — a newer one replaces the old.
   release: number;
   // What it holds, by system: numbers of cards and books (shown before downloading and in the settings).
@@ -38,12 +39,15 @@ export function validContent(x: unknown): ContentManifest | null {
   if (typeof o['family'] !== 'string' || !ID_RE.test(o['family'])) return null;
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
   const release = num(o['release']) ?? 1;
+  const themeSystems = themeTargets(o['themeSystems']);
+  if ((o['themeSystems'] !== undefined || o['family'] === 'sheet-themes') && !themeSystems) return null;
   return {
     scryingGlass: 'content',
     version: 1,
     id: o['id'],
     title: o['title'].trim().slice(0, 120),
     family: o['family'],
+    ...(themeSystems ? { themeSystems } : {}),
     release,
     ...(num(o['cards']) !== undefined ? { cards: num(o['cards']) } : {}),
     ...(num(o['books']) !== undefined ? { books: num(o['books']) } : {}),

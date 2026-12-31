@@ -3,7 +3,7 @@
   import { t } from '../renderer/lib/i18n.svelte';
   import { sheetHost } from '../renderer/lib/sheetusage.svelte';
   import type { SystemPack } from '../shared/syspack';
-  import { baseTheme } from '../shared/sheetTheme';
+  import { baseTheme, themeFits } from '../shared/sheetTheme';
   import { sheetLibrary, sheetStyleFor } from './pack/sheetPreference.svelte';
   import ThemeControls from './pack/ThemeControls.svelte';
   import './pack/sheetTheme.css';
@@ -28,17 +28,22 @@
 </script>
 
 {#if !draft && !host?.view && !host?.player && sheetLibrary.save}
-  <label class="theme-choice">
+  <div class="theme-choice">
+    <label>
     {t('pack.sheetStyle')}
     <select value={selected} onchange={e => chooseStyle(e.currentTarget.value)}>
       <option value="pack">{pack?.sheetTheme ? t('pack.packStyle') : t('pack.plainStyle')}</option>
       {#if pack?.sheetTheme || selected === 'plain'}<option value="plain">{t('pack.plainStyle')}</option>{/if}
-      {#each sheetLibrary.themes as item (item.id)}
+      {#each sheetLibrary.themes.filter(item => themeFits(item.systems, system)) as item (item.id)}
         <option value={'addon:' + item.id}>{item.title}</option>
       {/each}
       <option value="custom">{t('pack.custom')}</option>
     </select>
-  </label>
+    </label>
+    {#if sheetLibrary.browse}
+      <button class="btn" onclick={() => sheetLibrary.browse?.(system)}>{t('repo.whatThemes')}</button>
+    {/if}
+  </div>
   {#if selected === 'custom' && theme}
     <ThemeControls {pack} {theme} change={custom => sheetLibrary.save?.(system, { selected, custom })} />
   {/if}

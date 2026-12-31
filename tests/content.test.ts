@@ -68,3 +68,15 @@ it('installs, updates and removes a standalone sheet theme without a system', as
   expect(removeContent('my-theme')).toBe(true);
   expect(installedSheetThemes()).toEqual([]);
 });
+
+it('checks theme compatibility and colours against the listing before installation', async () => {
+  const { themeArchive, checkedTheme } = await import('../src/main/themeContent');
+  const { baseTheme, readThemeListing } = await import('../src/shared/sheetTheme');
+  const theme = { systems: ['vtm5'], style: baseTheme };
+  const file = path.join(lib, 'theme.sgcontent');
+  fs.writeFileSync(file, themeArchive('night', 'Night', 1, theme));
+  expect(await checkedTheme(file, theme)).toEqual(theme);
+  expect(readThemeListing({ style: baseTheme })).toBeUndefined();
+  await expect(checkedTheme(file, { ...theme, systems: [] })).rejects.toThrow('repo:theme');
+  await expect(checkedTheme(file, { ...theme, style: { ...baseTheme, paper: '#112233' } })).rejects.toThrow('repo:theme');
+});

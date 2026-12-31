@@ -1,0 +1,11 @@
+{
+  "scryingGlass": "content",
+  "version": 1,
+  "id": "blueprint-sheet",
+  "title": "Blueprint",
+  "family": "sheet-themes",
+  "release": 1,
+  "themeSystems": [
+    "dnd5e-2024"
+  ]
+}

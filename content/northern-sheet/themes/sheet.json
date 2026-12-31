@@ -1,0 +1,9 @@
+{
+  "font": "sans",
+  "paper": "#0c232d",
+  "ink": "#eaf9fa",
+  "accent": "#63dccc",
+  "trim": "#8be6d6",
+  "glow": "#126c75",
+  "outline": "M2 32H27L44 12L49 19L57 7L77 32H98M38 32L49 19M51 16L61 30M29 36H71M38 40H62M46 44H54"
+}

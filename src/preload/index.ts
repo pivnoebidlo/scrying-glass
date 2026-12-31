@@ -194,6 +194,7 @@ const api: Api = {
   repoInstallBestiary: (source, entry) => ipcRenderer.invoke('repo:installBestiary', { source, entry }),
   repoRemoveBestiary: (key) => ipcRenderer.invoke('repo:removeBestiary', key),
   repoInstallContent: (source, entry) => ipcRenderer.invoke('repo:installContent', { source, entry }),
+  repoPublishTheme: (p) => ipcRenderer.invoke('repo:publishTheme', p),
   repoPublishContent: (p) => ipcRenderer.invoke('repo:publishContent', p),
   installContentFile: () => ipcRenderer.invoke('content:installFile'),
   removeContent: (id) => ipcRenderer.invoke('content:remove', id),

@@ -48,6 +48,8 @@ import type { Sketch } from '../shared/sketch';
 import { builtinEntries, entries, resetBuiltinEntries, watchLibraryCompendium } from './compendium';
 import { generatorFiles } from './generators';
 import { contentSystems, installContent, installedContent, installedSheetThemes, removeContent } from './content';
+import { checkedTheme, themeArchive } from './themeContent';
+import { readThemeListing } from '../shared/sheetTheme';
 import { CONTENT_EXT, CONTENT_MANIFEST, validContent } from '../shared/content';
 import { pages } from './journal';
 import { resolver } from './textstore';
@@ -2013,6 +2015,14 @@ ipcMain.handle('content:remove', (_event, id: string) => {
 ipcMain.handle('repo:installContent', async (_event, { source, entry }: { source: string; entry: RepoEntry }) => {
   const file = await repoDownload(source, entry.author, entry.id);
   try {
+    if (entry.kind === 'theme') {
+      const theme = await checkedTheme(file, entry.theme);
+      const old = Object.entries(repoInfo().content.installed).find(([, mark]) =>
+        mark.source === source && mark.author === entry.author && mark.id === entry.id);
+      const id = old && installedContent().some(c => c.id === old[0] && c.family === 'sheet-themes')
+        ? old[0] : 'theme-' + randomUUID().replaceAll('-', '');
+      fs.writeFileSync(file, themeArchive(id, entry.title, entry.version, theme));
+    }
     const m = await installContent(file);
     setContentMark('installed', m.id, { source, author: entry.author, id: entry.id, version: entry.version });
     supersedePacks(m.id);
@@ -2022,12 +2032,33 @@ ipcMain.handle('repo:installContent', async (_event, { source, entry }: { source
     discardDownload(file);
   }
 });
+ipcMain.handle('repo:publishTheme', async (_event, p: import('../shared/repo').PublishTheme) => {
+  const theme = readThemeListing(p.theme);
+  if (!theme || !p.title.trim()) throw new Error('repo:theme');
+  const catalog = await repoCatalog(p.source);
+  if (!catalog.features?.includes('themes')) throw new Error('repo:no-themes');
+  const previous = p.id && catalog.entries.find(e => e.id === p.id && e.kind === 'theme' && e.author === repoInfo().author);
+  if (p.id && !previous) throw new Error('repo:theme');
+  const id = previous ? previous.id : newAdventureId();
+  const file = path.join(app.getPath('temp'), randomUUID() + CONTENT_EXT);
+  try {
+    fs.writeFileSync(file, themeArchive('theme-' + id.toLowerCase().replaceAll('_', '-'), p.title, previous ? previous.version + 1 : 1, theme));
+    return await repoPublish(p.source, file, {
+      id, title: p.title, description: p.description, lang: p.lang, theme, system: 'sheet-themes',
+      music: false, app: app.getVersion(), kind: 'theme',
+    }, null);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
 // Publish (or update — the same author's entry of this content) an .sgcontent file.
 ipcMain.handle('repo:publishContent', async (_event, p: { source: string; file: string; title: string; description: string; lang: string; cover?: string }) => {
   const raw = await readEntry(p.file, CONTENT_MANIFEST);
   const m = raw ? validContent(JSON.parse(raw.toString('utf8'))) : null;
   if (!m) throw new Error(t('core.notContent'));
   const info = repoInfo();
+  if (m.family === 'sheet-themes') throw new Error('repo:theme');
   const mark = info.content.published[m.id];
   const known =
     (mark?.source === p.source ? mark : undefined) ??

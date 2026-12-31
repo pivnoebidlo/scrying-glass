@@ -338,6 +338,7 @@ export interface Api {
   // Content of a system (shared/content.ts): download from the Community, publish an .sgcontent file (its author),
   // install from a file (dialog; null — cancelled), remove.
   repoInstallContent(source: string, entry: RepoEntry): Promise<ContentManifest>;
+  repoPublishTheme(p: import('./repo').PublishTheme): Promise<RepoEntry>;
   repoPublishContent(p: { source: string; file: string; title: string; description: string; lang: string; cover?: string }): Promise<RepoEntry>;
   installContentFile(): Promise<ContentManifest | null>;
   removeContent(id: string): Promise<boolean>;

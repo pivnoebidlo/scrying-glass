@@ -72,7 +72,7 @@
     <div class="setting content">
       <div class="info">
         <div class="name"><Package size={13} /> {c.title}</div>
-        <div class="desc">{family === 'universal' ? t('adv.sheetAddons') : t('adv.contentHas', { cards: c.cards ?? 0, books: c.books ?? 0 })}</div>
+        <div class="desc">{['universal', 'sheet-themes'].includes(family) ? t('adv.sheetAddons') : t('adv.contentHas', { cards: c.cards ?? 0, books: c.books ?? 0 })}</div>
       </div>
       <button class="btn" disabled={!!repo.busy} onclick={() => removeContent(c.id, c.title)}><Trash2 size={13} /> {t('repo.removeContent')}</button>
     </div>
@@ -81,7 +81,7 @@
     <div class="setting content">
       <div class="info">
         <div class="name"><Package size={13} /> {e.title}</div>
-        <div class="desc">{family === 'universal' ? t('adv.sheetAddons') : t('adv.contentMissing')}</div>
+        <div class="desc">{['universal', 'sheet-themes'].includes(family) ? t('adv.sheetAddons') : t('adv.contentMissing')}</div>
       </div>
       <button class="btn primary" disabled={!!repo.busy} onclick={() => installContent(e)}><Download size={13} /> {t('repo.installContent')}</button>
     </div>
@@ -89,6 +89,7 @@
 {/snippet}
 
 {@render packages('universal')}
+{@render packages('sheet-themes')}
 {#each FAMILIES as f (f.id)}
   {#each all.filter((s) => s.family === f.id) as s (s.id)}
     {@const on = !off.has(s.id)}

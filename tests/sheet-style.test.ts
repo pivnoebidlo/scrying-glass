@@ -32,3 +32,11 @@ it('rejects invalid custom colours before persisting a GM choice', () => {
   const choice = { selected: 'custom', custom: { ...baseTheme, ink: 'url(file)' } };
   expect(run(adventures, start, 'setSheetStyle', { path: 'A', system: 'example', choice })).toBe(start);
 });
+
+it('respects explicit system targets and allows an explicitly universal theme', () => {
+  const choice = { selected: 'addon:night' };
+  const packs = installed.map(item => ({ ...item, systems: ['vtm5'] }));
+  expect(resolveSheetStyle(choice, baseTheme, packs, 'vtm5').theme).toEqual(theme);
+  expect(resolveSheetStyle(choice, baseTheme, packs, 'fate-core').theme).toEqual(baseTheme);
+  expect(resolveSheetStyle(choice, baseTheme, [{ ...installed[0]!, systems: [] }], 'fate-core').theme).toEqual(theme);
+});

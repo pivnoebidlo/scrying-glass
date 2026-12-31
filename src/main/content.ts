@@ -92,14 +92,14 @@ export function removeContent(id: string): boolean {
   return true;
 }
 
-// An optional, system-independent character sheet skin. Installing never selects it.
+// Optional character sheet skins with per-system compatibility. Installing never selects it.
 export function installedSheetThemes(lib = library): InstalledTheme[] {
-  return installedContent(lib).flatMap(({ dir, id, title }) => {
+  return installedContent(lib).flatMap(({ dir, id, title, themeSystems }) => {
     const file = path.join(dir, 'themes', 'sheet.json');
     try {
       if (!fs.existsSync(file) || fs.statSync(file).size > 16384) return [];
       const theme = readSheetTheme(JSON.parse(fs.readFileSync(file, 'utf8')));
-      return theme ? [{ id, title, theme }] : [];
+      return theme ? [{ id, title, theme, ...(themeSystems ? { systems: themeSystems } : {}) }] : [];
     } catch {
       return [];
     }

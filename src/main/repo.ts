@@ -1,3 +1,4 @@
+import { readThemeListing } from '../shared/sheetTheme';
 // The adventure repository from the app's side (shared/repo.ts — the protocol, server/ — the service): the sources
 // (the official repository and the GM's own ones), the author's key, catalogs and covers, publishing a pack (ask →
 // upload straight to S3 → commit), downloading one. Every call names its source.
@@ -303,9 +304,15 @@ export const adminBlocked = (source: string) => adminCall<BlockedEntry[]>(source
 export const adminUnblock = (source: string, author: string, id: string) => adminCall(source, '/api/v1/admin/unblock', adminToken(source), { author, id });
 
 export async function catalog(source: string): Promise<RepoCatalog> {
-  const res = await request(`${base(source)}/api/v1/catalog?kinds=adventure,system,bestiary,supplement,content,assets`);
+  const res = await request(`${base(source)}/api/v1/catalog?kinds=adventure,system,bestiary,supplement,content,assets,theme`);
   if (!res.ok) throw await errorOf(res);
-  return (await res.json()) as RepoCatalog;
+  const result = (await res.json()) as RepoCatalog;
+  result.entries = result.entries.filter(entry => {
+    if (entry.kind !== 'theme') return true;
+    entry.theme = readThemeListing(entry.theme);
+    return !!entry.theme;
+  });
+  return result;
 }
 
 // A cover as a data: URL (the windows show data: pictures), cached by source address and version.

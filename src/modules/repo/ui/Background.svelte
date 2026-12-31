@@ -3,6 +3,13 @@
 <script lang="ts">
   import { t } from '../../../renderer/lib/i18n.svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
+  import { onMount } from 'svelte';
+  import { sheetLibrary } from '../../../systems/pack/sheetPreference.svelte';
+  import { openRepo } from './repo.svelte';
+  onMount(() => {
+    sheetLibrary.browse = system => openRepo('all', 'themes', null, system);
+    return () => { sheetLibrary.browse = undefined; };
+  });
   import Catalog from './Catalog.svelte';
   import PublishDialog from './PublishDialog.svelte';
   import ReportDialog from './ReportDialog.svelte';

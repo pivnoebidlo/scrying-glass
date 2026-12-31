@@ -348,10 +348,10 @@ function viewFor(link: Link, remote = false): PlayerView | null {
   const original = state.vault.systems.find((p) => p.id === card.system);
   const choice = state.adventures.sheetStyles?.[state.adventures.current ?? '']?.[card.system];
   const nativeSheet = !original && systemOf(card.system).supportsSheetTheme?.(card.stats);
-  const sheetTheme = nativeSheet ? resolveSheetStyle(choice, undefined, state.vault.sheetThemes).theme : undefined;
+  const sheetTheme = nativeSheet ? resolveSheetStyle(choice, undefined, state.vault.sheetThemes, card.system).theme : undefined;
   const pack = original && {
     ...original,
-    sheetTheme: resolveSheetStyle(choice, original.sheetTheme, state.vault.sheetThemes).theme,
+    sheetTheme: resolveSheetStyle(choice, original.sheetTheme, state.vault.sheetThemes, card.system).theme,
   };
   const live = remote ? null : playerLive(state.initiative, { scope: link.scope, id: link.id });
   const lss = remote ? undefined : phoneSheet(link, card);
