@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import type { Card } from '../../shared/cards';
   import { afterReset, countUsed, hpShare, type PlayerAction, type PlayerRoll, type PlayerUsage, type PlayerView } from '../../shared/players';
+  import InteractivePaper from '../lib/note/InteractivePaper.svelte';
   import PuzzlePanel from './PuzzlePanel.svelte';
   import { setNameIndex } from '../../shared/nameindex';
   import { registerPacks, sheetResources } from '../../systems/packs';
@@ -210,6 +211,19 @@
     <p class="center">{lost ? t('pl.page.lost') : t('pl.page.wait')}</p>
   {:else}
     {#if lost}<div class="lost" role="status">{t('pl.page.lost')}</div>{/if}
+    {#if view.handout}
+      {@const item = view.handout}
+      {#key item.id}
+        <section class="phone-handout">
+          <InteractivePaper {item} submit={async (answer) => {
+            if (lost) return false;
+            const res = await fetch(api('action'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ type: 'reveal', id: item.id, answer }) });
+            return res.ok;
+          }} />
+        </section>
+      {/key}
+    {/if}
     {#if !sheetTheme || view.portrait}
       <header class:portraitOnly={!!sheetTheme}>
         {#if view.portrait}<img src="{api('portrait')}?v={view.portrait}" alt="" />{/if}
@@ -255,6 +269,8 @@
 </main>
 
 <style>
+  .phone-handout { height: min(81svh, 150vw); background: radial-gradient(ellipse at center,#423344,#17141f); padding:12px; border-radius:14px; margin-bottom:16px; }
+
   /* theme.css comes after this and is written for a window that does not scroll: these selectors must outweigh it. */
   :global(html:root) {
     height: auto;

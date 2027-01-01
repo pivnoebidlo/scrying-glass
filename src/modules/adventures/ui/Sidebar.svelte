@@ -10,14 +10,14 @@
   import { dispatch } from '../../../renderer/lib/store.svelte';
   import { isSupplement, shownAdventures, systemFor } from '../../../shared/adventures';
   import { advUi } from './ui.svelte';
-  import { systems } from '../../../systems';
+  import { systems, SYSTEMLESS } from '../../../systems';
 
   let { ms, app }: ModuleProps<'adventures'> = $props();
   // Adventures first, then supplements.
   const list = $derived(shownAdventures(ms).sort((a, b) => Number(isSupplement(ms, a)) - Number(isSupplement(ms, b))));
   const systemTitle = (a: string | null) => {
     const id = systemFor(ms, a);
-    return systems.find((s) => s.id === id)?.title ?? id;
+    return id === SYSTEMLESS ? t('welcome.systemless') : systems.find((s) => s.id === id)?.title ?? id;
   };
   function select(path: string | null) {
     dispatch('adventures', 'select', { path });

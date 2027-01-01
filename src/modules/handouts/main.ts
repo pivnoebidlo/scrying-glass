@@ -1,4 +1,5 @@
 // Раздатка на экране игроков: картинка или записка поверх карты и портретов, пока мастер её не уберёт.
+import { randomUUID } from 'node:crypto';
 import { defineModule, type ModuleContext } from '../../shared/module';
 import { allFiles } from '../../shared/vault';
 import { isNotePath } from '../../shared/notes';
@@ -32,7 +33,10 @@ function withNote(s: HandoutsState, ctx: ModuleContext): HandoutsState {
   const sAbs = s.current && isSketchPath(s.current) ? ctx.vault.resolve(s.current) : null;
   const sketch = sAbs ? readSketchFile(sAbs) : null;
   if (note === null && s.note === null && sketch === null && !s.sketch) return s;
-  return { ...s, note, sketch };
+  const reveal = note?.interaction
+    ? s.reveal && JSON.stringify(s.note) === JSON.stringify(note) ? s.reveal : { id: randomUUID(), open: false }
+    : undefined;
+  return { ...s, note, sketch, reveal };
 }
 
 // Если файл удалили из хранилища, убираем его с экрана.
@@ -54,10 +58,21 @@ export default defineModule({
   persist: true,
   initialState,
 
-  init: prune,
+  init: (s, ctx) => prune({ ...s, reveal: undefined }, ctx),
   onTreeChange: prune,
 
   actions: {
+    reveal(s, { id, answer }: { id: string; answer?: string }) {
+      const mode = s.note?.interaction;
+      if (!mode || !s.reveal || s.reveal.id !== id || s.reveal.open) return s;
+      if (mode.kind === 'code' && (!mode.code.trim() || mode.code.trim() !== answer?.trim())) return s;
+      return { ...s, reveal: { id, open: true } };
+    },
+    // The GM can bypass a riddle or close the letter for another attempt.
+    flipReveal(s) {
+      if (!s.note?.interaction || !s.reveal) return s;
+      return { ...s, reveal: { id: randomUUID(), open: !s.reveal.open } };
+    },
     // Показать раздатку; та же самая — убрать.
     toggle(s, { path }: { path: string }, ctx) {
       return withNote({ ...s, current: s.current === path ? null : path, entry: null }, ctx);
@@ -90,11 +105,11 @@ export default defineModule({
 
     // Показать именно эту раздатку (null — убрать): так включаются сцены.
     set(s, { path }: { path: string | null }, ctx) {
-      return withNote({ ...s, current: path, entry: path && path === s.current ? s.entry : null }, ctx);
+      return withNote({ ...s, current: path, reveal: undefined, entry: path && path === s.current ? s.entry : null }, ctx);
     },
 
     clear(s) {
-      return { ...s, current: null, note: null, sketch: null, entry: null, card: null };
+      return initialState;
     },
   },
 });

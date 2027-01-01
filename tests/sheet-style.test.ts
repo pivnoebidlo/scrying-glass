@@ -40,3 +40,12 @@ it('respects explicit system targets and allows an explicitly universal theme', 
   expect(resolveSheetStyle(choice, baseTheme, packs, 'fate-core').theme).toEqual(baseTheme);
   expect(resolveSheetStyle(choice, baseTheme, [{ ...installed[0]!, systems: [] }], 'fate-core').theme).toEqual(theme);
 });
+
+it('allows explicit settings for another existing adventure without changing the open one', () => {
+  const change = { path: 'B', system: 'example', fromSettings: true, choice: { selected: 'addon:night' } };
+  const result = run(adventures, start, 'setSheetStyle', change);
+  expect(result.sheetStyles?.['B']?.['example']).toEqual(change.choice);
+  expect(result.current).toBe('A');
+  expect(result.sheetStyles?.['A']).toBeUndefined();
+  expect(run(adventures, start, 'setSheetStyle', { ...change, path: 'gone' })).toBe(start);
+});

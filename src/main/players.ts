@@ -1,3 +1,4 @@
+import { sharedHandout } from '../modules/handouts/reveal';
 // The players' sheets: the links (one token for a character, kept in <userData>/players.json so a saved link works
 // from game to game), the party of the current adventure and the server (on only when the GM turns it on).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -41,6 +42,7 @@ interface Link {
 }
 
 interface Deps {
+  revealNote?(id: string, answer: string): Promise<boolean>;
   lssCommand(member: string, command: CombatCommand, valid: () => boolean): Promise<HealthResult>;
   file: string;
   // The built pages.
@@ -388,6 +390,7 @@ function viewFor(link: Link, remote = false): PlayerView | null {
     ...(!remote ? { itemEntries: [...inventoryBook(card, state.players.used[card.id] ?? {}).keys()] } : {}),
     ...(sheetConditions ? { sheetConditions } : {}),
     conditions: book ? conditionNames(card, sheetConditions ?? live?.conditions ?? [], lss).filter((c) => conditionEntry(book, card.system, c)) : [],
+    ...(!remote && state.handouts ? { handout: sharedHandout(state.handouts) } : {}),
     puzzle: ap ? { grid: ap.grid, play: ap.play } : null,
   };
 }
@@ -428,6 +431,12 @@ async function actOn(token: string, raw: unknown): Promise<boolean> {
   const link = Object.hasOwn(links, token) ? links[token] : undefined;
   const card = link && cardOf(link);
   if (!link || !card) return false;
+  if (raw && typeof raw === 'object' && 'type' in raw && raw.type === 'reveal') {
+    const { id, answer } = raw as { id?: unknown; answer?: unknown };
+    if (!deps.revealNote || typeof id !== 'string' || id.length !== 36 ||
+        typeof answer !== 'string' || answer.length > 48 || deps.state().handouts?.reveal?.id !== id) return false;
+    return deps.revealNote(id, answer);
+  }
   if (raw && typeof raw === 'object' && 'type' in raw && raw.type === 'rest') {
     const valid = () => {
       const current = links[token] === link && cardOf(link);

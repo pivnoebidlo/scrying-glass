@@ -4,6 +4,7 @@ import type { Entry } from '../../shared/compendium';
 import { refKey, type Card, type CardRef } from '../../shared/cards';
 
 export interface HandoutsState {
+  reveal?: { id: string; open: boolean };
   // Путь к картинке или записке, которая сейчас у игроков.
   current: string | null;
   // Содержимое записки, если у игроков записка: окно игроков файлов не читает, ядро кладёт её сюда.

@@ -9,13 +9,12 @@
   import { t } from '../lib/i18n.svelte';
   import { OFFICIAL_AUTHOR, OFFICIAL_SOURCE, type RepoEntry } from '../../shared/repo';
   import { PLUGINS } from '../../systems/plugins';
-  import { familyOf, LEGACY_SYSTEM } from '../../systems';
+  let { ondone }: { ondone: () => void } = $props();
   import { autoContent } from '../../modules/repo/ui/repo.svelte';
   import PartsList from './PartsList.svelte';
 
   const BUILT_IN = PLUGINS.flatMap((p) => p.systems);
-  // Ticked at first: the legacy family (D&D) — the others are a choice of their own.
-  const builtIn = $state<Record<string, boolean>>(Object.fromEntries(BUILT_IN.map((s) => [s.id, s.family === familyOf(LEGACY_SYSTEM)])));
+  const builtIn = $state<Record<string, boolean>>(Object.fromEntries(BUILT_IN.map((s) => [s.id, false])));
 
   let packs = $state.raw<RepoEntry[]>([]);
   let picked = $state<Record<string, boolean>>({});
@@ -60,7 +59,7 @@
   const skip = () => (step = 'parts');
   // Then what the GM wants to see: after the systems, so that the list has the tools of those systems.
   let step = $state<'systems' | 'parts'>('systems');
-  const finish = () => dispatch('vault', 'systemsChosen');
+  const finish = async () => { await dispatch('vault', 'systemsChosen'); ondone(); };
 </script>
 
 {#if step === 'parts'}<div class="choose">

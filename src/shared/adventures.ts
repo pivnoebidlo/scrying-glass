@@ -3,7 +3,7 @@
 // по-прежнему показывает хранилище целиком. Только типы и чистые функции: используются ядром и окнами.
 import { t } from './i18n';
 import { basename, folderRole, isTheme, roleNames, type FolderRole, type ThemeSetting, type VaultFolder } from './vault';
-import { LEGACY_SYSTEM, defaultSystem, familyOf, isEnabled, systems, usesOf } from '../systems';
+import { SYSTEMLESS, LEGACY_SYSTEM, defaultSystem, familyOf, isEnabled, systems, usesOf } from '../systems';
 
 export interface AdventuresState {
   // Пути папок приключений (первый уровень хранилища, то есть просто имена).
@@ -72,6 +72,7 @@ export function systemFor(adv: AdventuresState, adventure: string | null): strin
 export function adventureHidden(adv: AdventuresState, adventure: string | null): boolean {
   if (adventure === null || !adv.list.includes(adventure)) return false;
   const id = systemFor(adv, adventure);
+  if (id === SYSTEMLESS) return false;
   return !isEnabled(id) || !systems.some((s) => s.id === id);
 }
 export const shownAdventures = (adv: AdventuresState) => adv.list.filter((a) => !adventureHidden(adv, a));

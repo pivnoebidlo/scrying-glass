@@ -85,8 +85,8 @@ export default defineModule({
       return { ...s, systems: { ...s.systems, [path ?? '']: system } };
     },
 
-    setSheetStyle(s, { path, system, choice }: { path: string | null; system: string; choice: SheetChoice }) {
-      if (path !== s.current || !system) return s;
+    setSheetStyle(s, { path, system, choice, fromSettings }: { path: string | null; system: string; choice: SheetChoice; fromSettings?: boolean }) {
+      if (!system || (fromSettings ? !path || !s.list.includes(path) || isSupplement(s, path) : path !== s.current)) return s;
       const custom = readSheetTheme(choice.custom);
       const selected = choice.selected;
       if (selected === 'custom' && !custom) return s;

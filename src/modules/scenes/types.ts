@@ -11,6 +11,7 @@ export const PARTS: Part[] = ['background', 'map', 'portraits', 'handout', 'musi
 export interface Scene {
   id: string;
   name: string;
+  guide?: { read: string; gm: string; tip: string };
   // Приключение, к которому относится сцена. Нет — общая (сцены до появления приключений), видна везде.
   adventure?: string | null;
   include: Record<Part, boolean>;

@@ -142,6 +142,27 @@ export const NOTE_PAPERS = {
   get dark() {
     return t('notes.paper.dark');
   },
+  get dossier() { return t('handouts.file'); },
+  get telegram() { return t('handouts.wire'); },
+  get stone() { return t('handouts.stone'); },
+  get chalk() {
+    return t('notes.paper.chalk');
+  },
+  get wood() {
+    return t('notes.paper.wood');
+  },
+  get gala() {
+    return t('notes.paper.gala');
+  },
+  get grid() {
+    return t('notes.paper.grid');
+  },
+  get occult() {
+    return t('notes.paper.occult');
+  },
+  get terminal() {
+    return t('notes.paper.terminal');
+  },
 } as const;
 export type NotePaper = keyof typeof NOTE_PAPERS;
 
@@ -406,7 +427,16 @@ export type StrokeWidth = keyof typeof STROKE_WIDTHS;
 export const MAX_STROKES = 500;
 const MAX_POINTS = 4000;
 
+export const REVEALS = ['seal', 'heat', 'flip', 'code'] as const;
+export type RevealKind = typeof REVEALS[number];
+export interface Interaction {
+  kind: RevealKind;
+  hidden: string;
+  code: string;
+}
+
 export interface Note {
+  interaction?: Interaction;
   scryingGlass: 'note';
   version: 1;
   // Текст: «# заголовок», *курсив*, **жирный**, пустая строка — новый абзац, «---» — украшение-разделитель.
@@ -459,6 +489,14 @@ const pick = <T extends string>(v: unknown, allowed: Record<T, unknown>, def: T)
   typeof v === 'string' && v in allowed ? (v as T) : def;
 
 // Записка из файла: неизвестные и пропущенные поля — по умолчанию (файл могли править руками).
+function parseInteraction(raw: unknown): Pick<Note, 'interaction'> {
+  if (!raw || typeof raw !== 'object') return {};
+  const { kind, hidden, code } = raw as Partial<Interaction>;
+  if (!kind || !REVEALS.includes(kind)) return {};
+  return { interaction: { kind, hidden: typeof hidden === 'string' ? hidden.slice(0, 8000) : '',
+    code: typeof code === 'string' ? code.slice(0, 48) : '' } };
+}
+
 export function parseNote(raw: unknown): Note | null {
   if (!raw || typeof raw !== 'object' || (raw as { scryingGlass?: unknown }).scryingGlass !== 'note') return null;
   const r = raw as Record<string, unknown>;
@@ -486,6 +524,7 @@ export function parseNote(raw: unknown): Note | null {
     scryingGlass: 'note',
     version: 1,
     text: str(r['text'], ''),
+    ...parseInteraction(r['interaction']),
     font: pick(r['font'], NOTE_FONTS, d.font),
     size: num(r['size'], d.size, 1.5, 15),
     align: pick(r['align'], { left: 1, center: 1, justify: 1 }, d.align),

@@ -37,6 +37,7 @@ function findAsset(assets: GhAsset[], version: string): string | null {
 export async function checkForUpdates(): Promise<UpdateInfo> {
   const current = app.getVersion();
   _pendingAsset = null;
+  if (app.getName() === 'Scrying Glass Lab') return { current, latest: null, url: RELEASES_PAGE, newer: false, canInstall: false };
   try {
     const res = await fetch(RELEASES_API, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': `ScryingGlass/${current}` },

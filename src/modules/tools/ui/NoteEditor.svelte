@@ -1,6 +1,7 @@
 <!-- Редактор записки: слева текст и оформление, справа лист, как его увидят игроки. Сохраняется само
      (через полсекунды после правки); если записка у игроков, она обновляется у них тоже. -->
 <script lang="ts">
+  import { sharedHandout } from '../../handouts/reveal';
   import Lead from '../../../renderer/lib/Lead.svelte';
   import HelpTip from '../../../renderer/lib/HelpTip.svelte';
   import { hint, hotkeyLabel, matches } from '../../../shared/hotkeys';
@@ -12,7 +13,7 @@
   import Slider from '../../../renderer/lib/Slider.svelte';
   import { dispatch, store } from '../../../renderer/lib/store.svelte';
   import {
-    MARK_SIZE, NOTE_CREASES, NOTE_EDGES, NOTE_FONTS, NOTE_INKS, NOTE_MARKS, NOTE_PAPERS, NOTE_SHAPES, NOTE_TINTS, MAX_MARKS, MAX_STROKES, SEAL_TEXT_MAX,
+    REVEALS, type RevealKind, MARK_SIZE, NOTE_CREASES, NOTE_EDGES, NOTE_FONTS, NOTE_INKS, NOTE_MARKS, NOTE_PAPERS, NOTE_SHAPES, NOTE_TINTS, MAX_MARKS, MAX_STROKES, SEAL_TEXT_MAX,
     STROKE_WIDTHS, markTint, newMark, noteTitle,
     type Note, type NoteCrease, type NoteEdge, type NoteFont, type NoteInk, type NoteMarkKind, type NotePaper as Paper,
     type NoteShape, type NoteStroke, type NoteTint, type StrokeWidth,
@@ -27,6 +28,8 @@
 
   let note = $state<Note | null>(null);
   let missing = $state(false);
+  let back = $state(false);
+  const turned = $derived(note && back && note.interaction ? sharedHandout({ current: path, note, reveal: { id: 'preview', open: true } })?.note : null);
   let overflow = $state(false);
   let saved = $state(true);
   let title = $state(untrack(() => noteTitle(path)));
@@ -54,8 +57,9 @@
   let pending: Note | null = null;
   async function save(n: Note) {
     pending = n;
-    await window.api.writeNote(path, n);
-    if (pending === n) saved = true;
+    const ok = await window.api.writeNote(path, n);
+    if (pending === n) saved = ok;
+    return ok;
   }
 
   // Ушли из редактора — несохранённое дописываем сразу.
@@ -72,6 +76,16 @@
   }
 
   const shown = $derived(store.state.handouts.current === path);
+
+  // The pending autosave may still contain the plain version of a newly sealed note.
+  async function toggleShown() {
+    if (!note) return;
+    if (!shown && !saved) {
+      clearTimeout(timer);
+      if (!await save($state.snapshot(note) as Note)) return;
+    }
+    await dispatch('handouts', 'toggle', { path });
+  }
 
   // Копия записки в папку раздатки другого приключения (или общую). В текущее — открываем копию.
   let status = $state('');
@@ -229,10 +243,10 @@
     {#if status}<span class="copied">{status}</span>{/if}
     <div class="spacer"></div>
     <CopyToMenu title={t('tools.note.copyTo')} onpick={copyTo} />
-    {#if tgReady() && note}
+    {#if tgReady() && note && !note.interaction}
       <button class="icon-btn" title={t('tg.noteHint')} onclick={() => sendToTelegram({ kind: 'note', path, title })}><Send size={15} /></button>
     {/if}
-    <button class="btn" class:primary={!shown} disabled={!note} onclick={() => dispatch('handouts', 'toggle', { path })}>
+    <button class="btn" class:primary={!shown} disabled={!note} onclick={toggleShown}>
       {#if shown}<EyeOff size={14} /> {t('tools.note.removeFromPlayers')}{:else}<Eye size={14} /> {t('tools.note.showToPlayers')}{/if}
     </button>
   </header>
@@ -250,6 +264,27 @@
           {/each}
         </div>
         {#if section === 'text'}
+        <label class="field">
+          <span>{t('handouts.mode')} <HelpTip text={t('handouts.hint')} size={13} /></span>
+          <select value={note.interaction?.kind ?? ''} onchange={(e) => {
+            const kind = e.currentTarget.value as RevealKind;
+            back = false;
+            note!.interaction = kind ? { kind, hidden: note!.interaction?.hidden ?? '', code: note!.interaction?.code ?? '' } : undefined;
+          }}>
+            <option value="">{t('handouts.noneMode')}</option>
+            {#each REVEALS as kind}<option value={kind}>{t(`handouts.${kind}`)}</option>{/each}
+          </select>
+        </label>
+        {#if note.interaction && note.interaction.kind !== 'seal'}
+          {#if note.interaction.kind === 'code'}
+            <label class="field"><span>{t('handouts.pass')}</span><input maxlength="48" bind:value={note.interaction.code} /></label>
+            {#if !note.interaction.code.trim()}<small class="warn">{t('handouts.needCode')}</small>{/if}
+          {/if}
+          <label class="field"><span>{t('handouts.hidden')}</span>
+            <textarea rows="4" maxlength="8000" bind:value={note.interaction.hidden}></textarea>
+          </label>
+          <button type="button" class="btn" onclick={() => back = !back}>{t(back ? 'handouts.original' : 'handouts.preview')}</button>
+        {/if}
         <label class="field" for="note-text">
           <span>{t('tools.note.text')} <HelpTip text={t('tools.note.textHint')} size={13} /></span>
           <textarea id="note-text" rows="12" bind:value={note.text} placeholder={t('tools.note.textPlaceholder')}></textarea>
@@ -459,7 +494,7 @@
       </form>
 
       <div class="preview">
-        <div class="paper" {onwheel}><NotePaper note={note} shadow bind:overflow edit={{ selected, placing: !!tool, onpick, pen: penEdit }} /></div>
+        <div class="paper" {onwheel}><NotePaper note={section === 'text' && turned ? turned : note} shadow bind:overflow edit={{ selected, placing: !!tool, onpick, pen: penEdit }} /></div>
         {#if overflow}
           <p class="warn"><TriangleAlert size={14} /> {t('tools.note.overflow')}</p>
         {/if}

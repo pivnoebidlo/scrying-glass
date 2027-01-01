@@ -6,6 +6,7 @@
   import RoleFolderNames from '../../../renderer/lib/RoleFolderNames.svelte';
   import { Brush, FilePlus2, Search } from '@lucide/svelte';
   import { allFiles, findFolder } from '../../../shared/vault';
+  import { template, templates } from '../templates';
   import { createNote } from '../../../renderer/lib/note/notes.svelte';
   import { createSketch } from '../../../renderer/lib/sketch/sketches.svelte';
   import { sketchTitle } from '../../../shared/sketch';
@@ -61,6 +62,16 @@
     </label>
     <PasteButton {app} role="handouts" />
     <button class="btn" title={t('handouts.newNoteHint')} onclick={newNote}><FilePlus2 size={14} /> {t('handouts.newNote')}</button>
+    <select aria-label={t('handouts.templates')} onchange={async e => {
+      const id = e.currentTarget.value as typeof templates[number];
+      e.currentTarget.value = '';
+      if (!templates.includes(id)) return;
+      const path = await createNote(app.vault.tree, app.adventures, t(`handouts.${id}`), template(id));
+      if (path) editNote(path);
+    }}>
+      <option value="">{t('handouts.templates')}</option>
+      {#each templates as id}<option value={id}>{t(`handouts.${id}`)}</option>{/each}
+    </select>
     <button class="btn" title={t('handouts.newSketchHint')} onclick={newCanvas}><Brush size={14} /> {t('handouts.newSketch')}</button>
     <div class="spacer"></div>
     <ThumbSize grid="handouts" />

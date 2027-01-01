@@ -40,7 +40,7 @@
   const items = (): MenuItem[] => [
     { label: shown ? t('tools.card.removeFromScreen') : t('tools.card.show'), icon: Scroll, action: toggle },
     { label: t('tools.card.edit'), icon: Pencil, action: edit },
-    ...(tgReady() ? [{ label: t('tg.sendShort'), icon: Send, action: () => sendToTelegram({ kind: 'note', path, title }) }] : []),
+    ...(tgReady() && !note?.interaction ? [{ label: t('tg.sendShort'), icon: Send, action: () => sendToTelegram({ kind: 'note', path, title }) }] : []),
     { label: t('tools.card.toTrash'), icon: Trash2, danger: true, action: trash },
   ];
   let bar = $state<TileBar>();

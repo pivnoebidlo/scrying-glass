@@ -1,5 +1,6 @@
 <!-- Вкладка «Сцены»: редактор выбранной сцены. -->
 <script lang="ts">
+  import { prettyName } from '../../../shared/vault';
   import Lead from '../../../renderer/lib/Lead.svelte';
   import { t } from '../../../renderer/lib/i18n.svelte';
   import { AlertTriangle, Play, RefreshCw, Trash2 } from '@lucide/svelte';
@@ -14,6 +15,12 @@
 
   // Сцены текущего приключения и общие.
   const list = $derived(scenesFor(ms, app.adventures));
+  // Follow the GM's quick bar and keyboard when playing the guided adventure.
+  const playing = $derived(list.find(x => x.id === ms.active && x.guide)?.id);
+  $effect(() => {
+    const id = playing;
+    if (id) ui.selected = id;
+  });
   const sc = $derived(list.find((x) => x.id === ui.selected) ?? list.find((x) => x.id === ms.active) ?? list[0]);
   const lost = $derived(sc ? missing(app, sc) : []);
 
@@ -47,6 +54,25 @@
       </button>
       <button class="icon-btn" title={t('scenes.delete')} onclick={remove}><Trash2 size={15} /></button>
     </header>
+
+    {#if sc.guide}
+      <section class="guide">
+        <strong>{t('welcome.read')}</strong>
+        <blockquote>{sc.guide.read}</blockquote>
+        <strong>{t('welcome.gm')}</strong>
+        <p>{sc.guide.gm}</p>
+        <p class="tip">{sc.guide.tip}</p>
+        <div class="guide-actions">
+          {#each sc.tray?.handout ?? [] as path}
+            {@const live = app.handouts.current === path}
+            <button class="btn" onclick={() => dispatch('handouts', 'set', { path: live ? null : path })}>
+              {live ? t('welcome.hide') : t('welcome.show')} · {prettyName(path)}
+            </button>
+          {/each}
+          <button class="btn" onclick={() => dispatch('vault', 'close')}>{t('welcome.exit')}</button>
+        </div>
+      </section>
+    {/if}
 
     {#if app.adventures.list.length}
       <label class="adventure">
@@ -104,6 +130,18 @@
 </div>
 
 <style>
+  .guide {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin: 12px 0;
+    line-height: 1.5;
+  }
+  .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .guide blockquote { margin: 6px 0 14px; font: italic 1.12em/1.5 Georgia, serif; }
+  .guide p { margin: 5px 0; }
+  .guide .tip { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--accent); }
+
   .adventure {
     display: flex;
     align-items: center;

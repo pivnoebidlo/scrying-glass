@@ -5,6 +5,7 @@ import { addList, parseList, parseListName, type NameBook } from '../src/shared/
 import { en } from '../src/modules/tools/tavern/content/en';
 import { ru } from '../src/modules/tools/tavern/content/ru';
 import { coins, generatePart, generateTavern, menuFor, rerollTavern, withPeople } from '../src/modules/tools/tavern/generate';
+import { menuNote } from '../src/modules/tools/tavern/handout';
 import { tavernMarkdown } from '../src/modules/tools/tavern/markdown';
 import { TAVERN_TYPES, WEALTH, type TavernContent, type TavernOptions } from '../src/modules/tools/tavern/types';
 
@@ -93,4 +94,14 @@ describe('генератор таверн', () => {
     expect(generatePart('rooms', tv, en, book, { ...opts, type: 'inn', wealth: 'squalid' }, seeded(3)).rooms).toHaveLength(2);
     expect(withPeople('{owner} and {patron2}', { ...tv, patrons: [] })).toBe(`${tv.owner.name} and ${tv.staff[0]?.name ?? tv.owner.name}`);
   });
+});
+
+it('меню в раздатке оформлено по достатку таверны и сохраняет цены', () => {
+  const tv = generateTavern(en, names('en'), opts, seeded(7));
+  const papers = { squalid: 'wood', poor: 'chalk', modest: 'paper', comfortable: 'parchment', wealthy: 'gala', aristocratic: 'gala' };
+  for (const wealth of WEALTH) {
+    const note = menuNote({ ...tv, wealth }, { drinks: 'Drinks', food: 'Food', rooms: 'Rooms' });
+    expect(note.paper).toBe(papers[wealth]);
+    for (const item of [...tv.menu, ...tv.rooms]) expect(note.text).toContain(item.name + ' — ' + item.price);
+  }
 });

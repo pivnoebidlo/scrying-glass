@@ -4,12 +4,24 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNote, readNote, renameNote, writeNote } from '../src/main/notes';
 import { isNotePath, newNote, noteTitle, parseNote } from '../src/shared/notes';
+import { newSketch, parseSketch } from '../src/shared/sketch';
 import { fileKind } from '../src/shared/vault';
 import { noteHtml } from '../src/renderer/lib/note/markup';
 import { creaseSvg, holesMask, marksSvg } from '../src/renderer/lib/note/marks';
 import { markTint, newMark, strokePath } from '../src/shared/notes';
 
 describe('формат записки', () => {
+  it.each(['chalk', 'wood', 'gala', 'grid', 'occult', 'terminal'] as const)('материал %s сохраняется в записке и на холсте', (paper) => {
+    const note = { ...newNote(), paper, text: 'Улика', ink: 'gold' };
+    expect(parseNote(JSON.parse(JSON.stringify(note)))).toEqual(note);
+    const base = { kind: 'paper', paper, edge: 'straight', shape: 'landscape' } as const;
+    expect(parseSketch(JSON.parse(JSON.stringify(newSketch(base))))?.base).toEqual(base);
+  });
+
+  it('незнакомый материал заменяется пергаментом без потери текста', () => {
+    expect(parseNote({ ...newNote(), paper: 'unknown', text: 'Улика' })).toMatchObject({ paper: 'parchment', text: 'Улика' });
+  });
+
   it('файл записки узнаётся по имени', () => {
     expect(fileKind('Письмо.note.json')).toBe('note');
     expect(fileKind('гоблин.json')).toBeNull();

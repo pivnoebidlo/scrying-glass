@@ -151,6 +151,7 @@ export interface PlayerView {
   itemEntries?: string[];
   // The conditions on the character that have one.
   conditions: string[];
+  handout?: import('../modules/handouts/reveal').SharedHandout;
   // An active tile puzzle shown to the players (set by the GM in the riddle tool).
   puzzle: { grid: import('./riddles').MosaicGrid; play: import('./riddles').Play } | null;
 }

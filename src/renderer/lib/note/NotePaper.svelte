@@ -3,6 +3,7 @@
      одинаково. Бумага рисуется SVG-фильтрами (зерно, пятна, затемнение к краям), края — по зерну записки. -->
 <script lang="ts">
   import './fonts.css';
+  import Material from './Material.svelte';
   import { NOTE_FONTS, NOTE_INKS, NOTE_SHAPES, STROKE_WIDTHS, strokePath, type Note, type NoteInk, type StrokeWidth } from '../../../shared/notes';
   import { noteHtml } from './markup';
   import { creaseSvg, holesMask, markDefs, marksSvg, rng } from './marks';
@@ -31,6 +32,15 @@
     paper: { base: '#ecdfc0', mottle: '#b48f55', vignette: '#7a5a30', grain: '#5a4020', ink: '#2b1d10', fiber: '#fbf4e2' },
     vellum: { base: '#f4ecda', mottle: '#cbb48a', vignette: '#9a845c', grain: '#6a5a40', ink: '#1f1a14', fiber: '#fffaf0' },
     dark: { base: '#3d2b1f', mottle: '#120b06', vignette: '#000000', grain: '#000000', ink: '#ead9b2', fiber: '#5a4330' },
+    dossier: { base: '#dfcfad', mottle: '#b2906c', vignette: '#724627', grain: '#43371f', ink: '#29252b', fiber: '#f5ebcd' },
+    telegram: { base: '#f1e7be', mottle: '#b18b5f', vignette: '#746242', grain: '#352212', ink: '#292524', fiber: '#fff2d6' },
+    stone: { base: '#646969', mottle: '#252121', vignette: '#121c23', grain: '#182126', ink: '#ffe6ad', fiber: '#b2b1ad' },
+    chalk: { base: '#193b38', mottle: '#091716', vignette: '#020909', grain: '#ffffff', ink: '#fff7db', fiber: '#80a198' },
+    wood: { base: '#ad6736', mottle: '#5e2e13', vignette: '#351300', grain: '#270f02', ink: '#fff2ca', fiber: '#eec386' },
+    gala: { base: '#fff3ce', mottle: '#e1bd85', vignette: '#b58146', grain: '#784115', ink: '#522022', fiber: '#fff8d8' },
+    grid: { base: '#f8f6e8', mottle: '#d8d6ca', vignette: '#a6a298', grain: '#616060', ink: '#183468', fiber: '#ffffff' },
+    occult: { base: '#211936', mottle: '#07041a', vignette: '#030115', grain: '#cba6ef', ink: '#f9e9cc', fiber: '#907ebb' },
+    terminal: { base: '#04191c', mottle: '#053037', vignette: '#010808', grain: '#59ffd8', ink: '#89ffdc', fiber: '#40cbb3' },
   } as const;
 
   const aspect = $derived(NOTE_SHAPES[note.shape].aspect);
@@ -40,12 +50,13 @@
   const ink = $derived(NOTE_INKS[note.ink].color || p.ink);
   const scroll = $derived(note.shape === 'scroll');
   const rollH = 46;
+  const rollInset = W * 0.035;
 
   // Контур листа: ровный, рваный (мелкие острые зубцы) или обгоревший (плавные волны с выгрызами).
   const outline = $derived.by(() => {
     const r = rng(note.seed);
-    const x0 = scroll ? W * 0.035 : 0;
-    const x1 = scroll ? W * 0.965 : W;
+    const x0 = scroll ? rollInset : 0;
+    const x1 = scroll ? W - rollInset : W;
     const y0 = scroll ? rollH * 0.5 : 0;
     const y1 = scroll ? H - rollH * 0.5 : H;
     const m = note.edge === 'straight' ? 4 : note.edge === 'torn' ? 16 : 26;
@@ -218,7 +229,7 @@
         <defs>
           <clipPath id="{uid}-clip"><path d={outline} /></clipPath>
           <filter id="{uid}-mottle" x="0" y="0" width="100%" height="100%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.006" numOctaves="4" seed={note.seed % 1000} />
+            <feTurbulence type="fractalNoise" baseFrequency={note.paper === 'wood' ? '0.002 0.055' : '0.006'} numOctaves="4" seed={note.seed % 1000} />
             <feColorMatrix type="matrix" values="0 0 0 0 {rgb(p.mottle)[0]}  0 0 0 0 {rgb(p.mottle)[1]}  0 0 0 0 {rgb(p.mottle)[2]}  1.8 0 0 0 -0.7" />
           </filter>
           <filter id="{uid}-grain" x="0" y="0" width="100%" height="100%">
@@ -249,6 +260,9 @@
           {#each spots as s, i (i)}<circle cx={s.x} cy={s.y} r={s.r} fill="url(#{uid}-spot)" opacity={s.o} />{/each}
           <rect width={W} height={H} fill="url(#{uid}-vig)" />
           <rect width={W} height={H} filter="url(#{uid}-grain)" opacity="0.22" />
+          <g transform={scroll ? `translate(${rollInset} ${rollH}) scale(${1 - 2 * rollInset / W} 1)` : undefined}>
+            <Material paper={note.paper} height={scroll ? H - 2 * rollH : H} seed={note.seed} {uid} />
+          </g>
           {#if note.edge === 'burnt'}
             <!-- Обуглившийся край: тёмная размытая кайма по контуру, внутри листа. -->
             <path d={outline} fill="none" stroke="#1e0e04" stroke-width="70" filter="url(#{uid}-blur)" opacity="0.95" />
@@ -270,6 +284,8 @@
 
       <div
         class="content {note.align}"
+        class:stone={note.paper === 'stone'}
+        class:wood={note.paper === 'wood'}
         class:scroll
         bind:this={content}
         style:font-family="'{NOTE_FONTS[note.font].family}', serif"
@@ -415,6 +431,10 @@
     line-height: 1.35;
     overflow-wrap: break-word;
     hyphens: auto;
+  }
+  .content.stone { text-shadow: 0 -.22cqw .13cqw #0d1114, 0 .18cqw .12cqw #ffffff48, 0 0 .9cqw #ffb34e63; }
+  .content.wood {
+    text-shadow: 0 0.14cqw 0.32cqw #321501, 0 0 0.8cqw #502308;
   }
   .content.scroll {
     inset: 10cqw 9cqw;

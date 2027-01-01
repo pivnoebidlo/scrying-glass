@@ -37,6 +37,7 @@ export interface SystemDef {
   supportsSheetTheme?(stats: unknown): boolean;
 }
 
+export const SYSTEMLESS = '@systemless';
 export const systems: SystemDef[] = PLUGINS.flatMap((p) => p.systems);
 
 // Семейства систем по порядку (для выбора системы приключения — группами).

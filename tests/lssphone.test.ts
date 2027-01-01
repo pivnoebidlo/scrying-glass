@@ -1,3 +1,6 @@
+import { template } from '../src/modules/handouts/templates';
+import handouts from '../src/modules/handouts/main';
+import { run } from './helpers';
 import { setInspiration, syncInspiration, withInspiration } from '../src/modules/initiative/inspiration';
 import { restSheets } from '../src/main/rest';
 import { setTableCards } from '../src/modules/initiative/table';
@@ -100,6 +103,10 @@ async function setup() {
       if (next === state.initiative) return false;
       state.initiative = next;
       return true;
+    },
+    async revealNote(id, answer) {
+      state.handouts = run(handouts, state.handouts, 'reveal', { id, answer });
+      return !!state.handouts.reveal?.open;
     },
     file: join(root, 'links.json'), root, state: () => state, vaultRoot: () => root, puzzleOf: () => null,
     lssCommand, dispatch, notify: vi.fn(), roll: vi.fn(), thumbnail: vi.fn(), submitAdvancement: vi.fn(),
@@ -536,4 +543,21 @@ it('shows only concentration and check damage from the local tracker to a linked
   expect(live?.conditions).toEqual(['Concentration']);
   expect(live?.focusChecks).toEqual([27]);
   expect(JSON.stringify(live)).not.toContain('hidden-');
+});
+
+it('shares a reveal between local phones without exposing the solution or accepting a stale tap', async () => {
+  const { token, state } = await setup();
+  const id = 'a4d16e95-06ff-453d-9e83-123456789012';
+  const note = template('lock');
+  state.handouts = { current: 'private.note.json', note, reveal: { id, open: false } };
+  const action = { type: 'reveal', id, answer: '1707' };
+  const front = source.view(token('Local'))?.handout;
+  expect(front?.note?.text).toBe(note.text);
+  expect(front?.note?.interaction).toBeUndefined();
+  expect(await source.act(token('Hero'), { ...action, answer: '0000' })).toBe(false);
+  expect(await source.act(token('Hero'), action)).toBe(true);
+  expect(source.view(token('Local'))?.handout?.note?.text).toBe(note.interaction!.hidden);
+  state.handouts = run(handouts, state.handouts, 'flipReveal');
+  expect(await source.act(token('Hero'), action)).toBe(false);
+  expect(source.view(token('Local'))?.handout?.open).toBe(false);
 });

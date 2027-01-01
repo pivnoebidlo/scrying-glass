@@ -3,6 +3,8 @@
 <script lang="ts">
   import { fade, scale } from 'svelte/transition';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
+  import { sharedHandout } from '../reveal';
+  import InteractivePaper from '../../../renderer/lib/note/InteractivePaper.svelte';
   import NotePaper from '../../../renderer/lib/note/NotePaper.svelte';
   import EntryCard from '../../../renderer/lib/entry/EntryCard.svelte';
   import { isNotePath } from '../../../shared/notes';
@@ -71,8 +73,11 @@
           <div class="note" transition:scale|global={{ start: 0.94, duration: 400 }}><SketchView sketch={ms.sketch} shadow /></div>
         {/if}
       {:else if isNotePath(ms.current)}
+        {@const item = sharedHandout(ms)}
         {#if ms.note}
-          <div class="note" transition:scale|global={{ start: 0.94, duration: 400 }}><NotePaper note={ms.note} shadow /></div>
+          <div class="note" transition:scale|global={{ start: 0.94, duration: 400 }}>
+            {#if item}<InteractivePaper {item} />{:else}<NotePaper note={ms.note} shadow />{/if}
+          </div>
         {/if}
       {:else}
         <img src={vaultUrl(ms.current)} alt="" transition:scale|global={{ start: 0.94, duration: 400 }} />

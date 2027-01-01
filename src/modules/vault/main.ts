@@ -3,7 +3,8 @@
 import { t } from '../../shared/i18n';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { shell, type OpenDialogOptions } from 'electron';
+import { anchorVault } from '../../main/anchor';
+import { app, shell, type OpenDialogOptions } from 'electron';
 import { defineModule, type ModuleContext } from '../../shared/module';
 import type { LangSetting } from '../../shared/i18n/core';
 import { AUDIO_EXT, COVER_SUFFIX, DEFAULT_ROLES, VIDEO_EXT, IMAGE_EXT, roleAccepts, type FolderRole, type RoleNames, type ThemeSetting, type VaultState } from '../../shared/vault';
@@ -31,6 +32,12 @@ export default defineModule({
       });
       if (res.canceled || !res.filePaths[0]) return s;
       return ctx.vault.open(res.filePaths[0]);
+    },
+
+    demo(s, _: void, ctx) {
+      if (s.root) return s;
+      const root = anchorVault(path.join(app.getPath('userData'), 'demos'), path.join(app.getAppPath(), 'resources', 'anchor'), s.lang);
+      return ctx.vault.open(root);
     },
 
     open(_s, { root }: { root: string }, ctx) {

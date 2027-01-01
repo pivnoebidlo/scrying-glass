@@ -1,5 +1,5 @@
 // The tavern's menu as a handout: a note (shared/notes.ts) the players can be shown. Its look follows the place:
-// chalk on a dark board in a den, plain paper in a modest house, vellum and a fine hand among the rich.
+// chalk on a dark board in a den, plain paper in a modest house, gold embossing and a fine hand among the rich.
 import { newNote, type Note, type NoteFont, type NotePaper } from '../../../shared/notes';
 import type { Tavern, Wealth } from './types';
 
@@ -10,12 +10,12 @@ export interface MenuLabels {
 }
 
 const LOOK: Record<Wealth, { paper: NotePaper; font: NoteFont; edge: Note['edge'] }> = {
-  squalid: { paper: 'dark', font: 'amatic', edge: 'torn' },
-  poor: { paper: 'dark', font: 'neucha', edge: 'straight' },
+  squalid: { paper: 'wood', font: 'amatic', edge: 'straight' },
+  poor: { paper: 'chalk', font: 'neucha', edge: 'straight' },
   modest: { paper: 'paper', font: 'kurale', edge: 'straight' },
   comfortable: { paper: 'parchment', font: 'cormorant', edge: 'straight' },
-  wealthy: { paper: 'vellum', font: 'oldstandard', edge: 'straight' },
-  aristocratic: { paper: 'vellum', font: 'cormorant', edge: 'straight' },
+  wealthy: { paper: 'gala', font: 'oldstandard', edge: 'straight' },
+  aristocratic: { paper: 'gala', font: 'cormorant', edge: 'straight' },
 };
 
 export function menuNote(t: Tavern, l: MenuLabels): Note {

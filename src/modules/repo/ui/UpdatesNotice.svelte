@@ -2,6 +2,9 @@
      look (the catalog on «Updates») or close; either way these versions aren't announced again. -->
 <script lang="ts">
   import { Download, X } from '@lucide/svelte';
+  import { currentSystem } from '../../../shared/adventures';
+  import { SYSTEMLESS } from '../../../systems';
+  import { store } from '../../../renderer/lib/store.svelte';
   import { onMount } from 'svelte';
   import { t } from '../../../renderer/lib/i18n.svelte';
   import { dock } from '../../../renderer/lib/dock';
@@ -9,6 +12,7 @@
 
   // A while after launch: the vault and its state are there, the start isn't slowed down.
   onMount(() => {
+    if (currentSystem(store.state.adventures) === SYSTEMLESS) return;
     // The official content of the systems turned on, if missing (D&D's SRD after an update), then the updates.
     const timer = setTimeout(() => void autoContent().catch(() => undefined).then(() => checkUpdates()).catch(() => undefined), 6000);
     return () => clearTimeout(timer);

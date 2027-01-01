@@ -49,6 +49,9 @@
   {toggle}
   hint={t('handouts.trayHint')}
 >
+  {#if ms.note?.interaction && ms.reveal}
+    <button class="btn primary" onclick={() => dispatch('handouts', 'flipReveal')}>{t(ms.reveal.open ? 'handouts.close' : 'handouts.reveal')}</button>
+  {/if}
   {#if ms.current?.startsWith(CARD_HANDOUT)}
     {@const p = ms.current}
     <div class="row">
@@ -59,7 +62,7 @@
     {@const p = ms.current}
     <div class="row">
       <span class="name" title={p}>{caption(p)}</span>
-      {#if tgReady()}<button class="icon-btn" title={t('tg.sendShown')} onclick={() => send(p)}><Send size={14} /></button>{/if}
+      {#if tgReady() && !ms.note?.interaction}<button class="icon-btn" title={t('tg.sendShown')} onclick={() => send(p)}><Send size={14} /></button>{/if}
       {#if isNotePath(p)}<button class="icon-btn" title={t('handouts.editNote')} onclick={() => editNote(p)}><Pencil size={14} /></button>{/if}
     </div>
   {/if}

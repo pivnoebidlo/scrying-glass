@@ -2,7 +2,7 @@
      предлагаются; уже выбранная остаётся в списке, даже если её отключили. -->
 <script lang="ts">
   import { t } from '../../../renderer/lib/i18n.svelte';
-  import { enabledSystems, FAMILIES, systems } from '../../../systems';
+  import { enabledSystems, FAMILIES, systems, SYSTEMLESS } from '../../../systems';
   import { store } from '../../../renderer/lib/store.svelte';
 
   let { value, onchange }: { value: string; onchange: (system: string) => void } = $props();
@@ -17,5 +17,5 @@
       {#each list.filter((s) => s.family === f.id) as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
     </optgroup>
   {/each}
-  {#if !known}<option {value}>{systems.find((s) => s.id === value)?.title ?? value}{systems.some((s) => s.id === value) ? t('adv.systemOff') : ''}</option>{/if}
+   {#if value === SYSTEMLESS}<option {value}>{t('welcome.systemless')}</option>{:else if !known}<option {value}>{systems.find((s) => s.id === value)?.title ?? value}{systems.some((s) => s.id === value) ? t('adv.systemOff') : ''}</option>{/if}
 </select>

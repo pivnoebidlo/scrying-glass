@@ -2717,6 +2717,10 @@ app.whenReady().then(async () => {
         if (!sheetWindow.owns(win)) win.webContents.send('players:status', status);
       }
     },
+    revealNote: async (id, answer) => {
+      const { handouts } = await runAction('handouts', 'reveal', { id, answer });
+      return handouts.reveal?.id === id && handouts.reveal.open;
+    },
     puzzleOf: () => activePuzzle,
     updatePuzzlePlay: async (play: Play) => {
       if (!activePuzzle) return;

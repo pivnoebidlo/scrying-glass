@@ -1,11 +1,49 @@
-<!-- Стартовый экран, когда хранилище не открыто: выбрать папку или открыть недавнюю. The very first launch asks for
-     the systems first (ChooseSystems). -->
 <script lang="ts">
-  import { FolderOpen, X } from '@lucide/svelte';
+  import { FolderOpen, X, Play, Plus, Download } from '@lucide/svelte';
   import { dispatch, store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import ChooseSystems from './ChooseSystems.svelte';
   import icon from '../../../build/icon.png';
+
+  import { workspace } from './workspace.svelte';
+  import { openRepo } from '../../modules/repo/ui/repo.svelte';
+  import { advUi } from '../../modules/adventures/ui/ui.svelte';
+  import { ui as sceneUi } from '../../modules/scenes/ui/ui.svelte';
+  import anchor from './anchor.jpg';
+
+  let configured = false;
+  let setup = $state(false);
+  let busy = $state(false);
+  let error = $state(false);
+  async function begin(mode: 'demo' | 'create' | 'repo') {
+    if (busy) return;
+    if (mode === 'create' && store.state.vault.chooseSystems && !configured) {
+      setup = true;
+      return;
+    }
+    busy = true;
+    error = false;
+    try {
+      const state = mode === 'demo' ? await dispatch('vault', 'demo') : await dispatch('vault', 'choose');
+      if (!state.vault.root) return;
+      const tab = mode === 'demo' ? 'scenes' : 'adventures';
+      workspace.sidebar = tab;
+      workspace.sidebarOpen = true;
+      workspace.openTab(tab);
+      if (mode === 'demo') {
+        sceneUi.selected = null;
+        workspace.panelOpen = true;
+      } else if (mode === 'repo') openRepo('all', 'adventures');
+      else {
+        advUi.supplement = null;
+        advUi.create = true;
+      }
+    } catch {
+      error = true;
+    } finally {
+      busy = false;
+    }
+  }
 
   const recent = $derived(store.state.vault.recent);
   const name = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -16,14 +54,22 @@
   <div class="card">
     <img class="logo" src={icon} width="96" height="96" alt="" />
     <h1>Scrying Glass</h1>
-    {#if store.state.vault.chooseSystems}
-      <ChooseSystems />
+    {#if setup}
+      <ChooseSystems ondone={() => { setup = false; configured = true; void begin('create'); }} />
+      <button class="btn" onclick={() => (setup = false)}>{t('adv.cancel')}</button>
     {:else}
-      <p class="muted">{t('welcome.text')}</p>
-      <button class="btn primary big" onclick={() => dispatch('vault', 'choose')}>
-        <FolderOpen size={16} /> {t('welcome.open')}
+      <button class="demo" style:background-image={'linear-gradient(90deg, #090e17ee, #090e1744), url(' + anchor + ')'} disabled={busy} onclick={() => begin('demo')}>
+        <span><Play size={14} /> {t('welcome.demo')}</span>
+        <strong>{t('welcome.anchor')}</strong>
+        <small>{t('welcome.intro')}</small>
       </button>
-
+      <p class="muted">{t('welcome.folder')}</p>
+      <div class="actions">
+        <button class="btn primary big" disabled={busy} onclick={() => begin('create')}><Plus size={16} /> {t('welcome.create')}</button>
+        <button class="btn big" disabled={busy} onclick={() => begin('repo')}><Download size={16} /> {t('welcome.repo')}</button>
+        <button class="btn big" disabled={busy} onclick={() => dispatch('vault', 'choose')}><FolderOpen size={16} /> {t('welcome.open')}</button>
+      </div>
+      {#if error}<p role="alert">{t('welcome.fail')}</p>{/if}
       {#if recent.length}
         <div class="pane-title">{t('welcome.recent')}</div>
         <ul>
@@ -56,12 +102,33 @@
     display: grid;
     place-items: center;
     height: 100vh;
+    overflow: auto;
     padding: 24px;
   }
   .card {
     width: min(520px, 100%);
     text-align: center;
   }
+  .demo {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    padding: 28px 22px;
+    text-align: left;
+    border-radius: 14px;
+    border: 1px solid #aa8555;
+    background-size: cover;
+    background-position: center;
+    color: white;
+    cursor: pointer;
+    margin: 20px 0;
+    text-shadow: 0 1px 5px #000;
+  }
+  .demo:hover { border-color: #ffce7e; }
+  .demo span { display: flex; align-items: center; gap: 6px; color: #ffda92; font-weight: 600; }
+  .demo strong { font: 26px Georgia, serif; }
+  .demo small { font-size: 13px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
   .logo {
     border-radius: 22%;
   }

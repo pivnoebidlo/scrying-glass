@@ -13,9 +13,10 @@
   import Supplement from './Supplement.svelte';
   import { advUi } from './ui.svelte';
   import { allFiles, thumb, vaultUrl, type VaultFolder } from '../../../shared/vault';
-  import { systems } from '../../../systems';
+  import { systems, SYSTEMLESS, systemOf } from '../../../systems';
   import { bestiary, connectCards } from '../../bestiary/ui/cards.svelte';
   import { openRepo, repo } from '../../repo/ui/repo.svelte';
+  import { themeFits, resolveSheetStyle } from '../../../shared/sheetTheme';
   import SystemSelect from './SystemSelect.svelte';
 
   let { ms, app }: ModuleProps<'adventures'> = $props();
@@ -33,7 +34,7 @@
   const cover = (a: string) => (folderOf(a)?.files.some((f) => f.name === COVER_FILE) ? `${thumb(vaultUrl(`${a}/${COVER_FILE}`), 640)}&r=${rev}` : '');
   const systemTitle = (a: string) => {
     const id = systemFor(ms, a);
-    return systems.find((s) => s.id === id)?.title ?? id;
+    return id === SYSTEMLESS ? t('welcome.systemless') : systems.find((s) => s.id === id)?.title ?? id;
   };
   const inside = (a: string, p: string | undefined) => !!p && (p === a || p.startsWith(a + '/'));
   function counts(a: string) {
@@ -59,7 +60,7 @@
   }
 
   // Rename and system: one small dialog.
-  let editing = $state<{ name: string; was: string; system: string; uses: string[] } | null>(null);
+  let editing = $state<{ name: string; was: string; style?: string; system: string; uses: string[] } | null>(null);
   let error = $state('');
   async function save() {
     if (!editing) return;
@@ -71,6 +72,10 @@
       name = to;
     }
     if (e.system !== systemFor(ms, e.was)) await dispatch('adventures', 'setSystem', { path: name, system: e.system });
+    if (e.style) {
+      const custom = ms.sheetStyles?.[name]?.[e.system]?.custom;
+      await dispatch('adventures', 'setSheetStyle', { path: name, system: e.system, fromSettings: true, choice: { selected: e.style, custom } });
+    }
     if (!isSupplement(ms, name) && e.uses.join('\n') !== (ms.uses?.[name] ?? []).join('\n')) {
       await dispatch('adventures', 'setUses', { adventure: name, supplements: $state.snapshot(e.uses) });
     }
@@ -165,6 +170,13 @@
   let newKind = $state<SupplementKind>('bestiary');
   let newName = $state('');
   let newSystem = $state('');
+  $effect(() => {
+    if (advUi.create) {
+      advUi.create = false;
+      creating = 'adventure';
+      newSystem = currentSystem(ms);
+    }
+  });
   const startCreating = (kind: 'adventure' | 'supplement') => ((creating = creating === kind ? null : kind), (newSystem = currentSystem(ms)));
   async function create() {
     if (!newName.trim()) return;
@@ -265,8 +277,25 @@
       </label>
       <label class="field">
         <span>{t('adv.system')}</span>
-        <SystemSelect value={editing.system} onchange={(v) => editing && (editing.system = v)} />
+        <SystemSelect value={editing.system} onchange={(v) => { if (editing) { editing.system = v; editing.style = undefined; } }} />
       </label>
+      {#if !isSupplement(ms, editing.was) && (systemOf(editing.system).supportsSheetTheme || app.vault.systems.some(p => p.id === editing?.system))}
+        {@const system = editing.system}
+        {@const choice = ms.sheetStyles?.[editing.was]?.[system]}
+        {@const original = app.vault.systems.find(p => p.id === system)?.sheetTheme}
+        {@const themes = (app.vault.sheetThemes ?? []).filter(item => themeFits(item.systems, system))}
+        <label class="field">
+          <span>{t('pack.sheetStyle')}</span>
+          <select value={editing.style ?? resolveSheetStyle(choice, original, themes, system).selected}
+            onchange={(e) => { if (editing) editing.style = e.currentTarget.value; }}>
+            <option value="pack">{original ? t('pack.packStyle') : t('pack.plainStyle')}</option>
+            {#if original || choice?.selected === 'plain'}<option value="plain">{t('pack.plainStyle')}</option>{/if}
+            {#each themes as item (item.id)}<option value={'addon:' + item.id}>{item.title}</option>{/each}
+            {#if choice?.custom}<option value="custom">{t('pack.custom')}</option>{/if}
+          </select>
+          <small class="faint">{t('welcome.inherit')}</small>
+        </label>
+      {/if}
       {#if !isSupplement(ms, editing.was) && supplements.length}
         <div class="field">
           <span>{t('adv.page.uses')}</span>
