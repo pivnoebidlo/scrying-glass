@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Feature, Pf2eStats, Spellcasting, Strike } from '../src/systems/pf2e/stats.ts';
+import type { Feature, Pf2eStats, Spellcasting, Strike } from '../src/systems/pathbuilder/stats.ts';
 import { pf2eFields } from '../src/shared/oldcards.ts';
 
 const REPO = 'https://github.com/foundryvtt/pf2e.git';

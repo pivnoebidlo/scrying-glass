@@ -62,7 +62,7 @@ export const adventureOf = (adv: AdventuresState, path: string) => adv.list.find
 export function systemFor(adv: AdventuresState, adventure: string | null): string {
   const vault = adv.systems?.[''] ?? LEGACY_SYSTEM;
   if (adventure !== null) return adv.systems?.[adventure] ?? vault;
-  return isEnabled(vault) ? vault : defaultSystem();
+  return vault === SYSTEMLESS || (isEnabled(vault) && systems.some((s) => s.id === vault)) ? vault : defaultSystem();
 }
 
 // Приключение, чья система отключена в настройках, скрыто целиком: его нет в переключателе и дереве файлов, его
@@ -163,3 +163,5 @@ export function adventureTheme(adv: Pick<AdventuresState, 'themes' | 'current'>)
 
 // The adventure's cover: a picture in its folder (the core makes it from any picture the GM gives).
 export const COVER_FILE = 'cover.jpg';
+
+export const cleanAdventureName = (name: string) => name.replace(/[/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();

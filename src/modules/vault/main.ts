@@ -34,9 +34,11 @@ export default defineModule({
       return ctx.vault.open(res.filePaths[0]);
     },
 
-    demo(s, _: void, ctx) {
-      if (s.root) return s;
-      const root = anchorVault(path.join(app.getPath('userData'), 'demos'), path.join(app.getAppPath(), 'resources', 'anchor'), s.lang);
+    demo(s, options: { language?: 'ru' | 'en' } | undefined, ctx) {
+      if (s.root && !s.demoLanguage) return s;
+      const lang = options?.language === 'ru' || options?.language === 'en' ? options.language : s.lang;
+      if (s.demoLanguage === lang) return s;
+      const root = anchorVault(path.join(app.getPath('userData'), 'demos'), path.join(app.getAppPath(), 'resources', 'anchor'), lang);
       return ctx.vault.open(root);
     },
 

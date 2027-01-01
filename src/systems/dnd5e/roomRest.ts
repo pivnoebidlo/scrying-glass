@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n';
 import type { CombatCommand, HealthResult, RoomMember } from '../../shared/lssRoom';
-import { restExpectation, type RestRequest } from '../../shared/rest';
+import { restExpectation } from './roomRules';
+import type { RestRequest } from '../../shared/rest';
 import { restHealing } from './rest';
 import { mod } from './stats';
 

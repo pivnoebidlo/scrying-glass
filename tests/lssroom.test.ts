@@ -1,3 +1,5 @@
+import { roomRulesFor, SYSTEMLESS } from '../src/systems';
+import { roomRules } from '../src/systems/dnd5e/roomRules';
 import { RoomActivity } from '../src/main/lssActivity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -58,12 +60,12 @@ describe('LSS Character API', () => {
   });
 
   it('replaces snapshots, keeps zero HP and removes departed characters', () => {
-    const list = updateRoster([], 'roster', roster);
+    const list = updateRoster(roomRules, [], 'roster', roster);
     const data = { characterId:'c1', freshness:'current', snapshot:{ hp:{current:0,max:10}, ac:15 } };
-    const next = updateRoster(list, 'character', data);
+    const next = updateRoster(roomRules, list, 'character', data);
     expect(next[0]).toMatchObject({ current:0, ac:15 });
-    expect(updateRoster(next,'character',{...data, freshness:'stale',snapshot:{}})[0]?.ac).toBeUndefined();
-    expect(updateRoster(next,'roster',{ characters:[] })).toEqual([]);
+    expect(updateRoster(roomRules, next,'character',{...data, freshness:'stale',snapshot:{}})[0]?.ac).toBeUndefined();
+    expect(updateRoster(roomRules, next,'roster',{ characters:[] })).toEqual([]);
   });
 
   it('isolates adventures, consumes the code once and restores a rotated session after a 401', async () => {
@@ -78,11 +80,11 @@ describe('LSS Character API', () => {
       .mockResolvedValueOnce(Response.json({access_token:'secret2',refresh_token:'refresh2',expires_in:900}))
       .mockResolvedValueOnce(stream()).mockResolvedValueOnce(stream());
     vi.stubGlobal('fetch',request);
-    room.select(profile,'A');
+    room.select(profile, 'A', roomRules);
     room.act('connect');
     const callback = () => back+'code=test&state='+new URL(open.mock.calls.at(-1)![0]).searchParams.get('state');
     const first = callback();
-    room.select(profile,'B');
+    room.select(profile, 'B', roomRules);
     expect(room.receive(first)).toBe(false);
     room.act('connect');
     expect(room.receive(callback())).toBe(true);
@@ -91,9 +93,9 @@ describe('LSS Character API', () => {
     expect(JSON.parse(request.mock.calls[2]![1].body)).toMatchObject({ refresh_token:'refresh1',refresh_id:expect.any(String) });
     expect(JSON.stringify(room.view)).not.toContain('secret');
     expect(room.view.code).toBe('invite');
-    room.select(profile,'A');
+    room.select(profile, 'A', roomRules);
     expect(room.view.members).toEqual([]);
-    room.select(profile,'B');
+    room.select(profile, 'B', roomRules);
     await vi.waitFor(() => expect(room.view.status).toBe('live'));
     expect(request.mock.calls[4]![1].headers.Authorization).toBe('Bearer secret2');
     const live = room.view;
@@ -105,11 +107,11 @@ describe('LSS Character API', () => {
 
     request.mockResolvedValueOnce(stream());
     const reopened = new LssRoom(notify);
-    reopened.select(profile, 'B');
+    reopened.select(profile, 'B', roomRules);
     await vi.waitFor(() => expect(reopened.view.status).toBe('live'));
     reopened.act('disconnect');
     reopened.select(null);
-    reopened.select(profile,'B');
+    reopened.select(profile, 'B', roomRules);
     expect(reopened.view.status).toBe('idle');
   });
 });
@@ -125,7 +127,7 @@ it('records command results in the GM session only and resets the journal on dis
   }}));
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(stream())
     .mockResolvedValueOnce(new Response(null, { status: 403 })));
-  room.select(profile, 'A');
+  room.select(profile, 'A', roomRules);
   room.act('connect');
   room.receive(back+'code=test&state='+new URL(open.mock.calls.at(-1)![0]).searchParams.get('state'));
   await vi.waitFor(() => expect(room.view.members[0]?.current).toBe(12));
@@ -169,7 +171,7 @@ it('keeps the last current snapshot time through reconnects and records transiti
 
 it('records the resource name without retaining identifiers or unrelated input fields', () => {
   const log = new RoomActivity();
-  const [hero] = updateRoster(updateRoster([], 'roster', roster), 'character', {
+  const [hero] = updateRoster(roomRules, updateRoster(roomRules, [], 'roster', roster), 'character', {
     characterId:'c1', freshness:'current', snapshot:{ resources:[{ id:'hidden-id', name:'Удача', current:2 }] },
   });
   const action = { type:'resource.current.adjust' as const, resourceId:'hidden-id', delta:-1 as const, privateData:'ignore' };
@@ -192,7 +194,7 @@ it.each([
     c.enqueue(new TextEncoder().encode('event: roster\ndata: '+JSON.stringify(roster)+'\n\n'));
   }}));
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(token)).mockResolvedValueOnce(stream));
-  room.select(profile, 'A');
+  room.select(profile, 'A', roomRules);
   open.mockClear();
   room.act(action);
   const params = new URL(open.mock.calls[0]![0]).searchParams;
@@ -229,7 +231,7 @@ it('waits for the exact LSS permission, rejects duplicate input and posts a cold
       return Response.json({requestId, characterId:'c1', phase:'unchanged'});
     });
   vi.stubGlobal('fetch',request);
-  room.select(profile,'A');
+  room.select(profile, 'A', roomRules);
   room.act('connectCommands');
   room.receive(back+'code=test&state='+new URL(open.mock.calls.at(-1)![0]).searchParams.get('state'));
   await vi.waitFor(() => expect(room.view.members[0]?.current).toBe(12));
@@ -255,4 +257,31 @@ it('waits for the exact LSS permission, rejects duplicate input and posts a cold
   expect(await timeout).toBe('unavailable');
   expect(request).toHaveBeenCalledTimes(3);
   room.act('disconnect');
+});
+
+it('only enables LSS for systems with a registered sheet interpreter', () => {
+  for (const edition of ['dnd5e-2014', 'dnd5e-2024']) {
+    expect(roomRulesFor(edition)).toBe(roomRules);
+    expect(roomRulesFor(edition)?.snapshot({ hp: { current: 0, deathSuccesses: 1, deathFails: 2 } }))
+      .toMatchObject({ current: 0, deathSaves: { success: 1, failure: 2 } });
+  }
+  expect(roomRulesFor(SYSTEMLESS)).toBeUndefined();
+  expect(roomRulesFor('unknown')).toBeUndefined();
+  const room = new LssRoom(() => {});
+  room.select('/tmp', 'Legacy');
+  expect(room.view.adventure).toBeUndefined();
+});
+
+it('lets the system interpret only the snapshot while LSS owns freshness and grants', () => {
+  const snapshot = vi.fn(() => ({ ac: 99 }));
+  const rules = { ...roomRules, snapshot };
+  const party = updateRoster(rules, [], 'roster', roster);
+  const next = updateRoster(rules, party, 'character', {
+    characterId: 'c1', snapshot: { ac: 10, hp: { current: 19 } }, freshness: 'stale', actions: ['health.heal'],
+  });
+  expect(snapshot).toHaveBeenCalledOnce();
+  expect(next[0]).toMatchObject({ id: 'c1', freshness: 'stale', ac: 99, heal: true, damage: false });
+  expect(next[0]?.current).toBeUndefined();
+  expect(updateRoster(rules, next, 'character', { characterId: 'c1', freshness: 'missing' })[0]?.ac).toBeUndefined();
+  expect(snapshot).toHaveBeenCalledOnce();
 });

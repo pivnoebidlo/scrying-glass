@@ -1,6 +1,5 @@
-import { readDetails } from './lssSnapshot';
 import { createHash, randomBytes } from 'node:crypto';
-import type { RoomMember } from '../shared/lssRoom';
+import type { RoomRules, RoomMember } from '../shared/lssRoom';
 
 export const clientId = 'app-fc2093e97a363416bbb8d23c';
 export const redirect = 'https://lss.niktokro.me/lss/callback/';
@@ -55,8 +54,7 @@ export async function* events(body: ReadableStream<Uint8Array>) {
   }
 }
 
-const number = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : undefined;
-export function updateRoster(members: RoomMember[], kind: string, data: any): RoomMember[] {
+export function updateRoster(rules: RoomRules, members: RoomMember[], kind: string, data: any): RoomMember[] {
   if (kind === 'roster' && Array.isArray(data?.characters)) {
     const old = new Map(members.map(m => [m.id, m]));
     const next = new Map<string, RoomMember>();
@@ -72,18 +70,13 @@ export function updateRoster(members: RoomMember[], kind: string, data: any): Ro
     if (m.id !== data?.characterId) return m;
     const base = { name: m.name, id: m.id };
     if (!s || data.freshness === 'missing') return { ...base, freshness: 'missing' };
-    const success = s.hp?.deathSuccesses;
-    const failure = s.hp?.deathFails;
-    const valid = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 3;
     return {
-      ...(valid(success) && valid(failure) ? { deathSaves: { success, failure } } : {}),
+      ...rules.snapshot(s),
       ...base, freshness: data.freshness === 'current' ? 'current' : 'stale',
       version: typeof data.snapshotVersion === 'string' ? data.snapshotVersion : undefined,
       actions: Array.isArray(data.actions) ? data.actions.filter((a: unknown) => typeof a === 'string') : [],
       damage: Array.isArray(data.actions) && data.actions.includes('health.damage'),
       heal: Array.isArray(data.actions) && data.actions.includes('health.heal'),
-      current: number(s.hp?.current), max: number(s.hp?.max), temp: number(s.hp?.temp),
-      ac: number(s.ac), level: number(s.level), details: readDetails(s),
     };
   });
 }

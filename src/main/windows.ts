@@ -1,3 +1,4 @@
+import { systemLaunch } from './systemLaunch';
 // Окна: управление и экран игроков.
 import { t } from '../shared/i18n';
 import { app, BrowserWindow, screen, type WebPreferences } from 'electron';
@@ -59,6 +60,7 @@ function startControl(win: BrowserWindow) {
   page.once('destroyed', stop);
   page.ipc.once('control:ready', () => {
     stop();
+    systemLaunch()?.ready?.();
     if (app.isPackaged) record('mounted');
   });
   if (app.isPackaged) {
@@ -95,7 +97,7 @@ export function createControlWindow(frame: WindowFrame, overlay: { color: string
     ...(frame === 'mac' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 15, y: 13 } } : {}),
     ...(frame === 'overlay' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: { ...overlay, height: TITLE_HEIGHT } } : {}),
     // Здесь играет музыка: окно не должно притормаживать, даже если его свернули.
-    webPreferences: { ...webPreferences, backgroundThrottling: false, additionalArguments: [`--sg-frame=${frame}`] },
+    webPreferences: { ...webPreferences, backgroundThrottling: false, additionalArguments: [`--sg-frame=${frame}`, ...(app.getName() === 'Scrying Glass Lab' ? ['--sg-lab'] : [])] },
   });
   startControl(controlWindow);
   // Full screen on macOS hides the traffic lights: the page drops the room it keeps for them.

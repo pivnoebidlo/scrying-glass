@@ -8,6 +8,7 @@
   import { dispatch } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { OFFICIAL_AUTHOR, OFFICIAL_SOURCE, type RepoEntry } from '../../shared/repo';
+  import { systems } from '../../systems';
   import { PLUGINS } from '../../systems/plugins';
   let { ondone }: { ondone: () => void } = $props();
   import { autoContent } from '../../modules/repo/ui/repo.svelte';
@@ -56,7 +57,10 @@
     void autoContent().catch(() => undefined);
     if (!failed.length) step = 'parts';
   }
-  const skip = () => (step = 'parts');
+  async function withoutRules() {
+    await dispatch('vault', 'setSystemsOff', { list: systems.map(s => s.id) });
+    step = 'parts';
+  }
   // Then what the GM wants to see: after the systems, so that the list has the tools of those systems.
   let step = $state<'systems' | 'parts'>('systems');
   const finish = async () => { await dispatch('vault', 'systemsChosen'); ondone(); };
@@ -90,7 +94,7 @@
   {#if failed.length}<p class="warn">{t('welcome.systemsFailed', { names: failed.join(', ') })}</p>{/if}
 
   <div class="row">
-    <button class="btn" onclick={skip} disabled={!!busy}>{t('welcome.systemsSkip')}</button>
+    <button class="btn" onclick={withoutRules} disabled={!!busy}>{t('welcome.systemsSkip')}</button>
     <button class="btn primary" onclick={done} disabled={!anything || !!busy}>
       {#if busy}<Loader size={14} /> {t('welcome.systemsInstalling', { name: busy })}{:else}<Check size={14} /> {t('welcome.systemsDone')}{/if}
     </button>

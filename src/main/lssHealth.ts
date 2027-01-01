@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { usesRoomConditions, type RoomView, lssConditions, type RoomMember, type HealthResult, type CombatCommand } from '../shared/lssRoom';
+import { usesRoomConditions, type RoomView, type RoomRules, type RoomMember, type HealthResult, type CombatCommand } from '../shared/lssRoom';
 import type { Combatant, InitiativeState } from '../modules/initiative/types';
 import { afterDamage } from '../modules/initiative/health';
 import { api } from './lssProtocol';
@@ -85,6 +85,7 @@ export function roomDamage(s: InitiativeState, id: string, before: RoomMember, a
 }
 
 interface HealthRequest {
+  rules: RoomRules;
   onDamage?: ConfirmedDamage;
   room: string;
   member: string;
@@ -101,55 +102,17 @@ export function allowedHealth(m: RoomMember | undefined, amount: number) {
 }
 
 // Rebuild the payload from the latest sheet. Never forward a renderer-supplied object verbatim.
-export function combatAction(m: RoomMember | undefined, command: CombatCommand) {
+export function combatAction(rules: RoomRules, m: RoomMember | undefined, command: CombatCommand) {
   if (typeof command === 'number') {
     return allowedHealth(m, command)
       ? { type: command < 0 ? 'health.damage' : 'health.heal', amount: Math.abs(command) } : undefined;
   }
   if (!command || m?.freshness !== 'current' || !m.actions?.includes(command.type)) return;
-  const { type } = command;
-  switch (type) {
-    case 'hp.current.reset':
-      if (m.current != null && m.max != null) return { type };
-      break;
-    case 'hp.temp.set':
-      if (Number.isSafeInteger(command.amount) && command.amount >= 0) return { type, amount: command.amount };
-      break;
-    case 'condition.add':
-    case 'condition.remove': {
-      const { condition } = command;
-      if (!lssConditions.includes(condition) || !m.details?.conditions) return;
-      const active = m.details.conditions.find(c => c.id === condition);
-      if (type === 'condition.add' ? !active : active && !active.locked) return { type, condition };
-      break;
-    }
-    case 'exhaustion.adjust': {
-      const level = m.details?.exhaustion;
-      const { delta } = command;
-      if (level != null && (delta === 1 || delta === -1) && level + delta >= 0 && level + delta <= 6) return { type, delta };
-      break;
-    }
-    case 'spell.charge.spend': {
-      const { spellId } = command;
-      if (typeof spellId !== 'string' || !spellId.trim() || spellId.length > 128) return;
-      const charge = m.details?.charges?.find(row => row.id === spellId);
-      if (charge && charge.current >= 1) return { type, spellId };
-      break;
-    }
-    case 'resource.current.reset':
-    case 'resource.current.adjust': {
-      const { resourceId } = command;
-      if (typeof resourceId !== 'string' || !resourceId.trim() || resourceId.length > 128) return;
-      const row = m.details?.resources.find(r => r.id === resourceId);
-      if (!row) return;
-      if (type === 'resource.current.reset') return row.max != null ? { type, resourceId } : undefined;
-      if (command.delta === 1 || command.delta === -1) return { type, resourceId, delta: command.delta };
-    }
-  }
+  return rules.sheetAction(m, command);
 }
 
 // Only the first request can mutate the sheet. A lost POST response is reconciled by requestId.
-export async function sendHealth({ room, member, amount, signal, token, current, beforeSend, onDamage }: HealthRequest): Promise<HealthResult> {
+export async function sendHealth({ rules, room, member, amount, signal, token, current, beforeSend, onDamage }: HealthRequest): Promise<HealthResult> {
   const requestId = randomUUID();
   const url = api + '/character-api/v1/rooms/' + encodeURIComponent(room) + '/characters/' + encodeURIComponent(member) + '/commands';
   const end = Date.now() + 100000;
@@ -161,7 +124,7 @@ export async function sendHealth({ room, member, amount, signal, token, current,
   while (!signal.aborted && Date.now() < end) {
     const post = !sent;
     if (post) before = current();
-    const action = post ? combatAction(before, amount) : undefined;
+    const action = post ? combatAction(rules, before, amount) : undefined;
     if (post && (!action || (beforeSend && !beforeSend()))) return 'unavailable';
     sent = true;
     try {

@@ -2,7 +2,8 @@ import { refKey, sameRef, type CardRef } from '../../shared/cards';
 import { applyHealth, healthAction, type Health, type HealthAction } from '../../shared/health';
 import type { Combatant, InitiativeState } from './types';
 import type { TrackerDef } from '../../systems/tracker';
-import { atTable } from './table';
+import { atTable, tableCharacter } from './table';
+import { systems } from '../../systems';
 
 // Only the main process resolves a card and checks whether its system and link allow local HP.
 let maximum: (ref: CardRef) => number | undefined = () => undefined;
@@ -20,8 +21,15 @@ export function afterDamage(c: Combatant, before: Health, damage: number, alread
   if (c.side !== 'party' || c.hp !== 0) return c;
   const rule = deathRule();
   if (!rule) return c;
-  const deathSaves = rule(c.deathSaves, before, damage, alreadyCounted);
+  const deathSaves = rule.damage(c.deathSaves, before, damage, alreadyCounted);
   return deathSaves === c.deathSaves ? c : { ...c, deathSaves };
+}
+
+export function markDeathSave(s: InitiativeState, { id, track, mark }: { id: string; track: 'success' | 'failure'; mark: number }) {
+  const row = s.combatants.find(c => c.id === id);
+  const deathSaves = row && deathRule()?.mark(row, track, mark);
+  if (!deathSaves) return s;
+  return { ...s, combatants: s.combatants.map(c => c === row ? { ...c, deathSaves } : c) };
 }
 
 export const localHealthMax = (ref: CardRef) => maximum(ref);
@@ -84,6 +92,10 @@ export function syncLocalHealth(s: InitiativeState, refreshSaved = false): Initi
     const hp = c.card && max && healthOf(s, c.card, max);
     if (!hp || !c.card) {
       if (c.tempHp === undefined) return c;
+      // An unavailable module cannot project HP. Keep the saved row until
+      // its rules return. A remote sheet or duplicate token still detaches.
+      const card = c.card && atTable(c, s.combatants) && tableCharacter(c.card);
+      if (card && !systems.some(s => s.id === card.system)) return c;
       changed = true;
       return { ...c, tempHp: undefined };
     }

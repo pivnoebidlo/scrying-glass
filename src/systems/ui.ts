@@ -1,10 +1,8 @@
 // Компоненты систем для окна управления: как показать и как править блок stats карточки.
-// A plugin's part for the windows — `SystemUi` (the shared part is systems/plugin.ts); a new plugin — one line in
-// UIS. A pack system has its generic sheet, editor and tracker cells; an unknown one — «field — value» and JSON.
+// A pack system has its generic sheet, editor and tracker cells; an unknown one — «field — value» and JSON.
 import type { Component, Snippet } from 'svelte';
 import type { Card, CardRef, CardSummary } from '../shared/cards';
 import type { FieldValue } from '../shared/entrytypes';
-import type { Entry } from '../shared/compendium';
 import GenericStats from './GenericStats.svelte';
 import GenericEditor from './GenericEditor.svelte';
 import HpCells from './HpCells.svelte';
@@ -18,8 +16,7 @@ import type { CardKind } from '../shared/cards';
 import { familyOf } from '.';
 import type { ToolDef } from '../modules/tools/ui/registry.svelte';
 import type { ImportRequest } from '../modules/bestiary/ui/cards.svelte';
-import { dnd5eUi } from './dnd5e/ui';
-import { pf2eUi } from './pf2e/ui';
+import { entries } from './generated/ui';
 import ThreatBadge from './ThreatBadge.svelte';
 
 export type StatsView = Component<{ card: Card<any> }>;
@@ -76,7 +73,6 @@ export interface SystemUi {
   encounter?: Component<{ list: Combatant[] }>;
   // The compendium's list by type of entries (D&D: spells).
   entryList?: Record<string, EntryList>;
-  combatantFromEntry?(entry: Entry, path: string): Partial<Combatant> | null;
   // An invisible component of the control window, always there (D&D: the index of spell names).
   background?: Component;
   // The window «What changed» for a character updated from an export (none — a plain question).
@@ -89,7 +85,7 @@ export interface SystemUi {
   roomLink?: StatsView;
 }
 
-export const systemUis: SystemUi[] = [dnd5eUi, pf2eUi];
+export const systemUis: SystemUi[] = Array.isArray(entries) ? entries : Object.values(entries);
 
 export const systemUi = (system: string): SystemUi | undefined => systemUis.find((u) => u.family === familyOf(system));
 

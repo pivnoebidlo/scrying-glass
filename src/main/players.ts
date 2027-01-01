@@ -13,7 +13,7 @@ import { checkAction, lanAddresses, playerCard, playerLive, type PlayerStatus, t
 import { applyTap } from '../shared/riddles';
 import type { AppState } from '../shared/types';
 import { allFiles, dirname } from '../shared/vault';
-import { familyOf, hasInventory, importersOf, inventoryEntryTypes, sheetInventory, sheetEntryTypes, systemOf } from '../systems';
+import { roomRulesFor, trustedSheetEntry, familyOf, hasInventory, importersOf, inventoryEntryTypes, sheetInventory, sheetEntryTypes, systemOf } from '../systems';
 import { sheetAdvancement, sheetResources } from '../systems/packs';
 import { folderOf, getCard, importerTableOf, libraryPath, listCards, resolveInLibrary, updateInventory } from './cards';
 import { healthAction, type HealthAction } from '../shared/health';
@@ -199,7 +199,8 @@ function bookOf(card: { system: string; stats: unknown }): SheetBook {
   const all = ranked(list, card.system, deps.state().vault.lang);
   const types = new Set(sheetEntryTypes(card.system));
   const aliases = Object.assign({}, ...importersOf(card.system).map((imp) => imp.table?.aliases?.(importerTableOf(imp.id)) ?? {})) as Record<string, string>;
-  const sheet = bookIndex(all.filter((s) => types.has(s.entry.type)), aliases);
+  // A downloaded pack must not grant access to new kinds of private GM entries.
+  const sheet = bookIndex(all.filter(s => types.has(s.entry.type) && (s.builtin || trustedSheetEntry(card.system, s.entry.type))), aliases);
   const book = { from: list, sheet, names: namesInText(sheet, sheetText(card.stats)), rules: bookIndex(all.filter((s) => s.entry.type !== 'note')) };
   books.set(card, book);
   return book;
@@ -294,7 +295,8 @@ async function changePhoneSheet(token: string, body: unknown): Promise<HealthRes
       command = { ...command, resourceId };
     }
   }
-  if (!combatAction(member, command)) return 'rejected';
+  const rules = roomRulesFor(currentSystem(deps.state().adventures));
+  if (!rules || !combatAction(rules, member, command)) return 'rejected';
   // Consume the nonce before awaiting anything, even when two phones share the link.
   grant.nonce = randomUUID();
   grant.busy = true;

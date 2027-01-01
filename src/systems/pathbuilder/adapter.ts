@@ -1,7 +1,7 @@
 // Pathbuilder 2e as Pathfinder's importer of characters: its JSON export («Export JSON» — a file, or the page
 // pathbuilder2e.com/json.php?id=<code> saved) → a character sheet. Pathbuilder gives attribute scores and proficiency
 // bonuses (0, 2, 4, 6, 8 without the level); the totals are counted by the rules: proficiency + level (if trained) +
-// the attribute modifier. Pure: the core reads it through the plugin.
+// the attribute modifier. Pure: the pack selects this compiled adapter.
 import type { CardImporter } from '../importer';
 import { t } from '../../shared/i18n';
 import { pf2eFields } from '../../shared/oldcards';
@@ -36,7 +36,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function fromPathbuilder(j: unknown): Pf2eCharacter {
   const b = buildOf(j);
-  if (!b) throw new Error(t('pf2e.pb.notExport'));
+  if (!b) throw new Error(t('pathbuilder.notExport'));
   const level = b.level ?? 1;
   const score = (a: Ability) => Number(b.abilities?.[a] ?? 10);
   const abilities = Object.fromEntries(ABILITIES.map((a) => [a, Math.floor((score(a) - 10) / 2)])) as Record<Ability, number>;
@@ -143,15 +143,17 @@ export const pathbuilderImporter: CardImporter = {
   short: 'Pathbuilder',
   keepStats: ['consumables'],
   get fileTitle() {
-    return t('pf2e.pb.fileTitle');
+    return t('pathbuilder.fileTitle');
   },
   get filter() {
-    return t('pf2e.pb.filter');
+    return t('pathbuilder.filter');
   },
   detect: (j) => buildOf(j) !== null,
   read(j) {
     const stats = { ...pf2eFields(fromPathbuilder(j) as unknown as Record<string, unknown>, 'en'), ...tableFields(j) };
     const id = (j as { pathbuilderId?: unknown }).pathbuilderId;
-    return { name: buildOf(j)!.name || t('pf2e.pb.unnamed'), system: 'pf2e', lang: 'en', stats, linkId: typeof id === 'string' || typeof id === 'number' ? String(id) : null, avatarUrl: null, warnings: [] };
+    return { name: buildOf(j)!.name || t('pathbuilder.unnamed'), system: 'pf2e', lang: 'en', stats, linkId: typeof id === 'string' || typeof id === 'number' ? String(id) : null, avatarUrl: null, warnings: [] };
   },
 };
+
+export const adapter = { system: 'pf2e', importer: pathbuilderImporter };

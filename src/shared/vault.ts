@@ -37,6 +37,7 @@ export interface VaultFolder {
 }
 
 export interface VaultState {
+  demoLanguage?: 'ru' | 'en';
   root: string | null;
   name: string;
   tree: VaultFolder | null;

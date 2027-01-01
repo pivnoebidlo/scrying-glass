@@ -37,3 +37,32 @@ it.each(['ru', 'en'])('opens an offline, editable, system-neutral demo (%s)', la
     rmSync(parent, { recursive: true, force: true });
   }
 });
+
+it('keeps Russian scenes, journal, handouts and tokens separate from an edited English copy', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'anchor-languages-'));
+  try {
+    const open = (language: string) => anchorVault(parent, join(__dirname, '../resources/anchor'), language);
+    const english = open('en');
+    const page = allFiles(scanVault(english), 'page')[0]!.path;
+    writeFileSync(join(english, page), 'My campaign');
+    const russian = open('ru');
+    expect(russian).not.toBe(english);
+    const { scenes, maps } = JSON.parse(readFileSync(join(russian, '.scrying-glass/state.json'), 'utf8')).modules;
+    const files = scanVault(russian);
+    const journal = readFileSync(join(russian, allFiles(files, 'page')[0]!.path), 'utf8');
+    for (const scene of scenes.scenes as Scene[]) {
+      expect(scene.name).toMatch(/[а-я]/i);
+      for (const text of Object.values(scene.guide!)) {
+        expect(text).toMatch(/[а-я]/i);
+        expect(journal).toContain(text);
+      }
+      if (scene.map.path) expect(maps.maps[scene.map.path].tokens[0].name).toBe('Морячка');
+    }
+    const notes = allFiles(files, 'note');
+    expect(notes).toHaveLength(3);
+    for (const note of notes) expect(JSON.parse(readFileSync(join(russian, note.path), 'utf8')).text).toMatch(/[а-я]/i);
+    expect(readFileSync(join(open('en'), page), 'utf8')).toBe('My campaign');
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});

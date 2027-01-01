@@ -1,7 +1,7 @@
 {
  "scryingGlass": "system",
  "version": 1,
- "format": 13,
+ "format": 17,
  "id": "pf2e",
  "family": "pf2e",
  "title": "Pathfinder 2e",
@@ -11,12 +11,35 @@
  },
  "author": "Scrying Glass",
  "uses": [
+  "inventory",
   "worldtime",
   "names",
   "npc",
   "tavern",
   "settlement",
-  "hooks"
+  "hooks",
+  "ships",
+  "orgs"
+ ],
+ "importers": ["pathbuilder"],
+ "suggestedContent": ["pf2e-core"],
+ "sheetEntries": ["pf2e-spell", "pf2e-feat", "pf2e-action", "pf2e-ability"],
+ "combatEntry": {
+  "type": "pf2e-hazard",
+  "when": "complexity",
+  "values": ["complex", "сложная"],
+  "initiative": "stealth",
+  "skill": { "en": "Stealth", "ru": "Скрытность" },
+  "hp": "hp",
+  "defence": "ac",
+  "rank": "level"
+ },
+ "inventoryTypes": ["pf2e-item"],
+ "stockSection": "consumables",
+ "advancementFields": [
+  "level", "perception", "skills", "str", "dex", "con", "int", "wis", "cha", "ac", "fort", "ref", "will", "hp",
+  "speed", "class_dc", "strikes", "spell_text", "feat_text", "focus_max",
+  "slot1_max", "slot2_max", "slot3_max", "slot4_max", "slot5_max", "slot6_max", "slot7_max", "slot8_max", "slot9_max", "slot10_max"
  ],
  "rank": "level",
  "subtitle": "{class} {level} · {ancestry} · {badges}",

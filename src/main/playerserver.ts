@@ -1,6 +1,7 @@
 // The players' sheets over HTTP: a page and one character's data by its token. No Electron here, so tests run it
 // as it is. Without a token nothing but the page's code can be fetched; the token is the whole key, as with a link
 // to a shared document. The one way in is POST …/action: a small JSON that the source checks against its own list.
+import { activeFamilies } from '../systems/runtime';
 import { createReadStream, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -167,6 +168,10 @@ export class PlayerServer {
       return this.action(req, res, posted[1]!, (token, body) => receive.call(this.source, token, body), advance ? ADVANCEMENT_BODY : BODY);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return this.fail(res, 405);
+    if (url === '/active-systems') {
+      res.writeHead(200, { ...SECURITY, 'Cache-Control': 'no-store', 'Content-Type': 'application/json' });
+      return void res.end(JSON.stringify(activeFamilies()));
+    }
     if (url.startsWith('/p/')) return this.file(req, res, path.join(this.root, 'player/index.html'), 'text/html; charset=utf-8');
     if (url.startsWith('/assets/')) return this.asset(req, res, url);
     const api = /^\/api\/([\w-]+)\/(view|portrait|events|entry|inventory-suggestions)$/.exec(url);
@@ -234,7 +239,7 @@ export class PlayerServer {
     const file = path.join(this.root, name);
     const type = TYPES[path.extname(file).toLowerCase()];
     if (!file.startsWith(dir + path.sep) || !type) return this.fail(res, 404);
-    this.file(req, res, file, type, 'public, max-age=31536000, immutable');
+    this.file(req, res, file, type, name.startsWith('/assets/system-') ? 'no-store' : 'public, max-age=31536000, immutable');
   }
 
   private stream(res: ServerResponse, token: string, view: PlayerView) {

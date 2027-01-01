@@ -262,6 +262,7 @@ describe('the server', () => {
     mkdirSync(path.join(root, 'assets'));
     writeFileSync(path.join(root, 'player/index.html'), '<html>');
     writeFileSync(path.join(root, 'assets/app.js'), 'ok');
+    writeFileSync(path.join(root, 'assets/system-test.js'), 'rules');
     writeFileSync(path.join(root, 'secret.js'), 'no');
     writeFileSync(path.join(root, 'portrait.png'), 'png');
     writeFileSync(path.join(root, 'notes.txt'), 'no');
@@ -327,6 +328,7 @@ describe('the server', () => {
     expect(page.status).toBe(200);
     expect(page.headers['content-security-policy']).toContain("default-src 'self'");
     expect((await get(port, '/assets/app.js')).body).toBe('ok');
+    expect((await get(port, '/assets/system-test.js')).headers['cache-control']).toBe('no-store');
     expect((await get(port, '/assets/../secret.js')).status).toBe(404);
     expect((await get(port, '/assets/..%2Fsecret.js')).status).toBe(404);
     expect((await get(port, '/assets/%2e%2e/secret.js')).status).toBe(404);

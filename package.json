@@ -8,6 +8,9 @@
   "main": "./out/main/index.js",
   "private": true,
   "scripts": {
+    "systems:sync": "node scripts/sync-systems.ts",
+    "systems:package": "node scripts/system-package.ts",
+    "systems:update": "node --no-warnings scripts/system-update.ts",
     "lab": "node scripts/lab-mac.cjs --open",
     "lab:build": "npm run build && node scripts/lab-mac.cjs",
     "dev": "electron-vite dev",

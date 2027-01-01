@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readDetails } from '../src/main/lssSnapshot';
+import { readDetails } from '../src/systems/dnd5e/roomRules';
 import { blankCharacter } from '../src/systems/dnd5e/character';
 import { roomStats, sheetAccess, sheetComparison } from '../src/systems/dnd5e/lssRoom';
 import { lssImporter } from '../src/systems/dnd5e/importer';

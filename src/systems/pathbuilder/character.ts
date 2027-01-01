@@ -1,5 +1,5 @@
 // A player character in Pathfinder 2e (the card's `stats` of kind character): the numbers a GM needs at the table —
-// made by the Pathbuilder import (pathbuilder.ts) or by hand. Only types and pure functions.
+// made by the Pathbuilder import (adapter.ts) or by hand. Only types and pure functions.
 import type { Ability, Size, Spellcasting, Strike } from './stats';
 
 // Proficiency ranks: untrained, trained, expert, master, legendary.

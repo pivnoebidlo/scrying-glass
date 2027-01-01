@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { degreeOf, parseDice, rollDamage } from '../src/shared/dice';
 import { conditionValue } from '../src/systems/tracker';
 import { budgetOf, creatureXp, threatOf } from '../src/shared/threat';
-import type { Pf2eStats } from '../src/systems/pf2e/stats';
+import type { Pf2eStats } from '../src/systems/pathbuilder/stats';
 import { systemOf, familyOf, sheetInventory } from '../src/systems';
 import { advancementFields, registerPacks } from '../src/systems/packs';
 import { advancementChanges, applyAdvancement, readAdvancement, rebaseAdvancement } from '../src/shared/advancement';
@@ -11,11 +11,11 @@ import { validatePack, type SystemPack } from '../src/shared/syspack';
 import { upgradeCard } from '../src/shared/oldcards';
 import type { Card } from '../src/shared/cards';
 import { entrySubtitle, isEntrySourceUrl, type BuiltinBook, type Entry } from '../src/shared/compendium';
-import { fromPathbuilder, pathbuilderImporter, tableFields } from '../src/systems/pf2e/pathbuilder';
+import { fromPathbuilder, pathbuilderImporter, tableFields } from '../src/systems/pathbuilder/adapter';
 import { counterKey, fieldMap, packResources } from '../src/shared/syspack';
 import { checkAction } from '../src/shared/players';
 import { changeItems, inventoryAction } from '../src/shared/inventory';
-import { hazardCombatant } from '../src/systems/pf2e/hazards';
+import { packCombatant } from '../src/systems/packCombatant';
 import initiative from '../src/modules/initiative/main';
 import players, { type PlayersState } from '../src/modules/players/main';
 import { defeated } from '../src/modules/initiative/order';
@@ -235,12 +235,12 @@ describe('Pathfinder 2e: the data (content/pf2e-core)', () => {
       const byName = (name: string) => compendium.entries.find((e) => (e.en ?? e.title) === name)!;
       const pillar = byName('Spinning Blade Pillar');
       const path = `srd:pf2e/pf2e-hazard/${pillar.title}`;
-      expect(hazardCombatant(pillar, path)).toMatchObject({
+      expect(packCombatant(pack, pillar, path)).toMatchObject({
         name: pillar.title, bonus: 11, maxHp: 48, ac: 21, entry: { path, title: pillar.title, rank: 4 },
       });
-      expect(hazardCombatant(byName('Quicksand'), path)).toMatchObject({ bonus: 12, maxHp: null, ac: null });
-      expect(hazardCombatant(byName('Electric Latch Rune'), path)).toBeNull();
-      expect(hazardCombatant({ ...pillar, fields: { ...pillar.fields, stealth: 'DC 21 (trained)' } }, path)).toBeNull();
+      expect(packCombatant(pack, byName('Quicksand'), path)).toMatchObject({ bonus: 12, maxHp: null, ac: null });
+      expect(packCombatant(pack, byName('Electric Latch Rune'), path)).toBeNull();
+      expect(packCombatant(pack, { ...pillar, fields: { ...pillar.fields, stealth: 'DC 21 (trained)' } }, path)).toBeNull();
     }
   });
 
@@ -248,7 +248,7 @@ describe('Pathfinder 2e: the data (content/pf2e-core)', () => {
     const pillar = book.entries.find((e) => e.title === 'Spinning Blade Pillar')!;
     const path = 'Compendium/Spinning Blade Pillar.md';
     const renamed = 'Compendium/Spinner.md';
-    const c = hazardCombatant(pillar, path)!;
+    const c = packCombatant(pack, pillar, path)!;
     let s = run(initiative, initiative.initialState, 'add', { c });
     const id = s.combatants[0]!.id;
     expect(s.combatants[0]).toMatchObject({ init: null, hp: 48, side: 'enemy' });

@@ -1,3 +1,4 @@
+import { roomRules } from '../src/systems/dnd5e/roomRules';
 import { afterEach, expect, it } from 'vitest';
 import initiative from '../src/modules/initiative/main';
 import { changeHealth, setHealthSource, writeHealth } from '../src/modules/initiative/health';
@@ -13,7 +14,13 @@ const id = start.combatants[0]!.id;
 const saves = (s: typeof start) => s.combatants[0]?.deathSaves;
 const set = (s: typeof start, track: string, mark: number) => run(initiative, s, 'markDeathSave', { id, track, mark });
 
+it('ignores manual death saves when the active system has no such rule', () => {
+  setHealthSource(() => undefined);
+  expect(set(start, 'failure', 1)).toBe(start);
+});
+
 it('marks, corrects and limits death saves to party heroes at zero HP', () => {
+  setHealthSource(() => undefined, () => dndTracker.deathSaves);
   const one = set(start, 'success', 1);
   const two = set(one, 'failure', 2);
   expect(saves(two)).toEqual({ success: 1, failure: 2 });
@@ -32,6 +39,7 @@ it('marks, corrects and limits death saves to party heroes at zero HP', () => {
 });
 
 it('clears saves when healed from tracker or sheet but ignores temporary HP', () => {
+  setHealthSource(() => undefined, () => dndTracker.deathSaves);
   const down = set(start, 'success', 2);
   const healed = run(initiative, down, 'changeHp', { id, amount: 1 });
   expect(saves(healed)).toBeUndefined();
@@ -41,8 +49,9 @@ it('clears saves when healed from tracker or sheet but ignores temporary HP', ()
 });
 
 it('keeps GM corrections until LSS counters change or the hero heals', () => {
+  setHealthSource(() => undefined, () => dndTracker.deathSaves);
   const sync = (state: typeof start, failure: number, current = 0, temp = 0) =>
-    syncHealth(state, { [id]: 'lss' }, updateRoster([{ id: 'lss', name: 'Test', freshness: 'missing' }], 'character', {
+    syncHealth(state, { [id]: 'lss' }, updateRoster(roomRules, [{ id: 'lss', name: 'Test', freshness: 'missing' }], 'character', {
       characterId: 'lss', freshness: 'current', snapshot: { hp: { deathFails: failure, deathSuccesses: 1, current, max: 10, temp } },
     }));
   const linked = sync(start, 1);

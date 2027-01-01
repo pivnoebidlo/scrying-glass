@@ -1,3 +1,4 @@
+import { upgradePack } from '../systems/legacyPacks';
 import { readSheetTheme, type SheetTheme } from './sheetTheme';
 // System packs: a role-playing system described by a file, not by code — the sections and fields of its cards, the
 // rolls on them, what the initiative tracker shows. The app draws the card, the editor, the rolls and the tracker
@@ -204,7 +205,20 @@ export interface TrackerSpec {
 // The format this app writes. A pack remembers the format it was saved in (none — 1), so an app knows what it can
 // offer an older pack and can refuse to rewrite a newer one: it would lose what it doesn't know. `version` stays 1:
 // older apps refuse any other, and they read a newer pack well enough.
-export const PACK_FORMAT = 15;
+export const PACK_FORMAT = 17;
+
+// Mapping from a compendium record to an initiative row. No scripts or regular
+// expressions are taken from the package.
+export interface CombatEntry {
+  type: string;
+  when: string;
+  values: string[];
+  initiative: string;
+  skill: Loc;
+  hp?: string;
+  defence?: string;
+  rank?: string;
+}
 
 export interface SystemPack {
   sheetTheme?: SheetTheme;
@@ -213,6 +227,15 @@ export interface SystemPack {
   format?: number;
   // What of the core the system uses (shared/features.ts). Unknown ids stay: a newer app may know them.
   uses?: string[];
+  // Optional character-sheet capabilities. All references are local to the pack.
+  advancementFields?: string[];
+  inventoryTypes?: string[];
+  sheetEntries?: string[];
+  combatEntry?: CombatEntry;
+  importers?: string[];
+  suggestedContent?: string[];
+  // A single list with name and stock columns, replaced by the shared inventory.
+  stockSection?: string;
   id: string;
   title: Loc;
   // Editions of one game share a family (none — the pack's own).
@@ -617,7 +640,21 @@ export function forSaving(p: SystemPack): SystemPack | 'newer' {
 }
 
 // The pack as the app will use it, or what is wrong with it.
-export function validatePack(x: unknown): SystemPack | string {
+function combatEntryOf(raw: unknown, types: PackEntryType[]): CombatEntry | undefined {
+  if (!isObj(raw)) return;
+  const type = types.find(t => t.id === raw['type']);
+  const fields = new Set(type?.fields?.map(f => f.key));
+  const field = (key: string) => typeof raw[key] === 'string' && fields.has(raw[key]) ? raw[key] : undefined;
+  const when = field('when'), initiative = field('initiative'), skill = locOf(raw['skill']);
+  const values = Array.isArray(raw['values']) ? raw['values'].slice(0, 16)
+    .filter((v): v is string => typeof v === 'string' && !!v.trim() && v.length <= LIMIT.text)
+    .map(v => v.trim().toLowerCase()) : [];
+  if (!type || !when || !initiative || !skill || !values.length) return;
+  return { type: type.id, when, values, initiative, skill, hp: field('hp'), defence: field('defence'), rank: field('rank') };
+}
+
+export function validatePack(input: unknown): SystemPack | string {
+  const x = isObj(input) ? upgradePack(input) : input;
   if (!isObj(x) || x['scryingGlass'] !== 'system') return 'not-a-pack';
   if (x['version'] !== 1) return 'version';
   if (typeof x['id'] !== 'string' || !ID_RE.test(x['id'])) return 'id';
@@ -701,6 +738,24 @@ export function validatePack(x: unknown): SystemPack | string {
         return fields.length ? [{ id: r['id'], title, fields }] : [];
       })
     : [];
+  const entryTypes = entryTypesOf(x['entryTypes']) ?? oldEntryTypes(familyOfRaw).flatMap((t) => entryTypesOf([t]) ?? []);
+  const references = (raw: unknown, allowed: Set<string>) => Array.isArray(raw)
+    ? [...new Set(raw.filter((v): v is string => typeof v === 'string' && allowed.has(v)))].slice(0, LIMIT.fields)
+    : undefined;
+  const advancementFields = references(x['advancementFields'], keys);
+  const ids = (raw: unknown) => Array.isArray(raw)
+    ? [...new Set(raw.slice(0, LIMIT.uses).filter((v): v is string => typeof v === 'string' && USE_RE.test(v)))] : [];
+  const importers = ids(x['importers']);
+  const suggestedContent = ids(x['suggestedContent']);
+  const sheetEntries = references(x['sheetEntries'], new Set(entryTypes.map(t => t.id)));
+  const combatEntry = combatEntryOf(x['combatEntry'], entryTypes);
+  const inventoryTypes = references(x['inventoryTypes'], new Set(entryTypes.map(t => t.id)));
+  const stockSection = sections.find(s => {
+    const field = s.fields[0];
+    return s.id === x['stockSection'] && s.fields.length === 1 && field?.key === s.id && field.type === 'list'
+      && field.columns?.some(c => c.key === 'name' && c.type === 'text')
+      && field.columns.some(c => c.key === 'stock' && c.type === 'number' && c.live);
+  })?.id;
   const str = (k: string, max = LIMIT.text) => (typeof x[k] === 'string' ? { [k]: (x[k] as string).slice(0, max) } : {});
   return {
     scryingGlass: 'system',
@@ -708,7 +763,14 @@ export function validatePack(x: unknown): SystemPack | string {
     ...(Number.isInteger(x['format']) && (x['format'] as number) > 0 ? { format: x['format'] as number } : {}),
     ...(sheetTheme ? { sheetTheme } : {}),
     ...(kit ? { kit } : {}),
-    entryTypes: entryTypesOf(x['entryTypes']) ?? oldEntryTypes(familyOfRaw).flatMap((t) => entryTypesOf([t]) ?? []),
+    entryTypes,
+    ...(importers.length && { importers }),
+    ...(suggestedContent.length && { suggestedContent }),
+    ...(sheetEntries?.length && { sheetEntries }),
+    ...(combatEntry && { combatEntry }),
+    ...(advancementFields && { advancementFields }),
+    ...(inventoryTypes?.length && { inventoryTypes }),
+    ...(stockSection && { stockSection }),
     uses: Array.isArray(x['uses']) ? [...new Set(x['uses'].filter((u): u is string => typeof u === 'string' && USE_RE.test(u)))].slice(0, LIMIT.uses) : oldUses(familyOfRaw),
     id: x['id'],
     title,

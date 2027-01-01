@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { forSaving, loc, packLangs, validatePack, type SystemPack } from '../shared/syspack';
 import type { BuiltinBook } from '../shared/compendium';
-import { systems } from '../systems';
+import { reservedSystemId } from '../systems';
 import { registerPacks } from '../systems/packs';
 import { contentDirs } from './content';
 import { writeJsonAtomic } from './files';
@@ -41,21 +41,19 @@ export function loadSystemPacks(library: string | null): SystemPack[] {
   const byId = new Map<string, SystemPack>();
   for (const dir of contentDirs('system', library)) for (const p of readDir(dir)) byId.set(p.id, p);
   if (library) for (const p of readDir(path.join(library, 'systems'))) byId.set(p.id, { ...p, own: true });
-  list = [...byId.values()];
+  list = [...byId.values()].filter(p => !reservedSystemId(p.id));
   registerPacks(list);
   return list;
 }
 
 const fileOf = (library: string, id: string) => path.join(library, 'systems', `${id}.json`);
-// Ids of the systems written in code: a pack can't take one.
-const codeIds = () => systems.map((s) => s.id).filter((id) => !list.some((p) => p.id === id));
 
 // Write the GM's own pack (from the builder or a file): checked as one from a stranger. `was` — its id before an
 // edit: a pack renamed leaves its old file. Errors: `syspack:<what>`.
 export function savePack(library: string, raw: unknown, was?: string): SystemPack {
   const p = validatePack(raw);
   if (typeof p === 'string') throw new Error(`syspack:${p}`);
-  if (codeIds().includes(p.id)) throw new Error('syspack:builtin-id');
+  if (reservedSystemId(p.id)) throw new Error('syspack:builtin-id');
   const ready = forSaving(p);
   if (typeof ready === 'string') throw new Error(`syspack:${ready}`);
   const { own: _own, ...clean } = ready;

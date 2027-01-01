@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api, WindowFrame } from '../shared/api';
 
 const api: Api = {
+  systemUpdate: action => ipcRenderer.invoke('systems:update', action),
+  activeSystems: () => ipcRenderer.invoke('systems:active'),
   getState: () => ipcRenderer.invoke('state:get'),
   dispatch: (module, name, ...payload) => ipcRenderer.invoke('action', { module, name, payload: payload[0] }),
   onState: (cb) => { ipcRenderer.on('state:changed', (_e, s) => cb(s)); },
@@ -43,6 +45,7 @@ const api: Api = {
   lssCard: request => ipcRenderer.invoke('lss:card', request),
   lssSheetMemory: () => ipcRenderer.invoke('lss:sheetMemory'),
   lssSheetWindow: (member, action) => ipcRenderer.invoke('lss:sheetWindow', member, action),
+  ...(process.argv.includes('--sg-lab') ? { lssLabReturn: () => ipcRenderer.invoke('lss:lab-return') } : {}),
   lssRoom: action => ipcRenderer.invoke('lss:room', action),
   onLssRoom: cb => {
     const listener = (_event: Electron.IpcRendererEvent, room: import('../shared/lssRoom').RoomView) => cb(room);

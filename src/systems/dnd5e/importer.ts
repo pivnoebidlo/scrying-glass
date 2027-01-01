@@ -1,4 +1,5 @@
 // Long Story Short as D&D's importer of characters: the export file, the character's page, the spell table.
+import { roomRules } from './roomRules';
 import { roomConditions } from './conditions';
 import { isCharacter } from './character';
 import { initWallet } from './wallet';
@@ -15,7 +16,7 @@ export const lssImporter: CardImporter = {
   id: 'lss',
   keepStats: ['featureList', 'coinSource'],
   initWallet: (member, base) => isCharacter(base) ? initWallet(member, base) : base,
-  roomConditions,
+  roomConditions, roomRules,
   sheetConditionNames: details => [
     ...(details.conditions ?? []).map(c => t(`dnd.cond.${c.id}`)),
     ...(details.exhaustion ? [t('dnd.cond.exhaustion')] : []),

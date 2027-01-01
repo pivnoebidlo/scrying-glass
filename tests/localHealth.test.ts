@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import initiative from '../src/modules/initiative/main';
 import { changeHealth, healthOf, setHealthSource } from '../src/modules/initiative/health';
 import type { InitiativeState } from '../src/modules/initiative/types';
+import { setTableCards } from '../src/modules/initiative/table';
+import type { Card } from '../src/shared/cards';
 import { ctx, run } from './helpers';
 
 const ref = { scope: 'vault', id: 'pc' } as const;
@@ -77,4 +79,19 @@ it('restores local tracking when the duplicate leaves or the link is paused', ()
   expect(adjust(s, -2)).toBe(s);
   setHealthSource(() => 20);
   expect(act(s, 'resync', { system: 'dnd5e-2024' }).combatants[0]?.tempHp).toBe(5);
+});
+
+it('keeps temporary HP on a persisted row while the character module is missing', () => {
+  const saved = act(temp(adjust(start, -2), 4), 'add', { c });
+  try {
+    setTableCards(() => ({ system: 'missing-module', kind: 'character' } as Card));
+    setHealthSource(() => undefined);
+    const offline = initiative.init!(JSON.parse(JSON.stringify(saved)), ctx());
+    expect(offline.combatants[0]).toMatchObject({ hp: 18, maxHp: 20, tempHp: 4 });
+    expect(offline.health).toEqual(saved.health);
+    setTableCards(() => ({ system: 'dnd5e-2014', kind: 'character' } as Card));
+    setHealthSource(() => 20);
+    const restored = initiative.init!(JSON.parse(JSON.stringify(offline)), ctx());
+    expect(restored.combatants).toEqual(saved.combatants);
+  } finally { setTableCards(() => null); }
 });

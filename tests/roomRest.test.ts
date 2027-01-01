@@ -1,8 +1,7 @@
+import { readDetails, restExpectation, roomRules } from '../src/systems/dnd5e/roomRules';
 import { afterEach, expect, it, vi } from 'vitest';
-import { readDetails } from '../src/main/lssSnapshot';
 import { combatAction, sendHealth } from '../src/main/lssHealth';
 import type { RoomMember } from '../src/shared/lssRoom';
-import { restExpectation } from '../src/shared/rest';
 import { roomRest, runRoomRest } from '../src/systems/dnd5e/roomRest';
 
 const hero: RoomMember = {
@@ -36,7 +35,7 @@ it('uses only supported long-rest actions and never refills supplies by default'
   const send = vi.fn(async () => 'saved' as const);
   const report = await runRoomRest(plan, send);
   expect(send).toHaveBeenCalledTimes(4);
-  expect(plan.steps.map(s => s.command && combatAction(hero, s.command)).filter(Boolean)).toEqual([
+  expect(plan.steps.map(s => s.command && combatAction(roomRules, hero, s.command)).filter(Boolean)).toEqual([
     { type: 'hp.current.reset' }, { type: 'hp.temp.set', amount: 0 }, { type: 'exhaustion.adjust', delta: -1 },
     { type: 'resource.current.reset', resourceId: 'focus' },
   ]);
@@ -59,7 +58,7 @@ it('rejects a stale short-rest preview before sending, without rejecting unrelat
   const post = vi.fn();
   vi.stubGlobal('fetch', post);
   const result = await sendHealth({
-    room: 'r', member: hero.id, signal: new AbortController().signal, token: async () => 'test',
+    rules: roomRules, room: 'r', member: hero.id, signal: new AbortController().signal, token: async () => 'test',
     current: () => changed, amount: 4, beforeSend: () => restExpectation(changed, 4) === restExpectation(hero, 4),
   });
   expect(result).toBe('unavailable');

@@ -22,8 +22,11 @@ export interface TrackerDef {
     dc: (damage: number, system: string) => number;
     prompt: (dc: number) => string;
   };
-  deathSaves?: (saves: Combatant['deathSaves'], before: import('../shared/health').Health,
-    damage: number, alreadyCounted: boolean) => Combatant['deathSaves'];
+  deathSaves?: {
+    damage(saves: Combatant['deathSaves'], before: import('../shared/health').Health,
+      damage: number, alreadyCounted: boolean): Combatant['deathSaves'];
+    mark(row: Combatant, track: 'success' | 'failure', mark: number): Combatant['deathSaves'];
+  };
   // Столбец очерёдности («Иниц.»).
   init: { label: string; title: string };
   // Бонус очерёдности: подпись в заготовке и кратко в строке участника.

@@ -58,6 +58,7 @@
 <p class="desc faint">
   <Lead text={t('adv.systemsDesc')} />
 </p>
+ {#if !onCount}<p class="desc" role="status">{t('adv.noneEnabled')}</p>{/if}
 <div class="builder">
   <span class="faint"><Lead text={t('adv.builderDesc')} /></span>
   <span class="buttons">
@@ -112,8 +113,6 @@
       <input
         type="checkbox"
         checked={on}
-        disabled={on && onCount <= 1}
-        title={on && onCount <= 1 ? t('adv.keepOne') : ''}
         onchange={(e) => toggle(s.id, e.currentTarget.checked)}
       />
     </label>

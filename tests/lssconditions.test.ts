@@ -2,7 +2,7 @@ import initiative from '../src/modules/initiative/main';
 import { run } from './helpers';
 import { afterEach, expect, it } from 'vitest';
 import { combatRoomTargets, conditionTargets, displayConditionLabels } from '../src/main/lssHealth';
-import { readDetails } from '../src/main/lssSnapshot';
+import { readDetails } from '../src/systems/dnd5e/roomRules';
 import type { Combatant } from '../src/modules/initiative/types';
 import { getLang, setLang } from '../src/shared/i18n';
 import type { RoomMember } from '../src/shared/lssRoom';

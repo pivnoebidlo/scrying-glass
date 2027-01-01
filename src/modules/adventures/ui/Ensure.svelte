@@ -7,9 +7,11 @@
 
   let { app }: ModuleProps<'adventures'> = $props();
 
-  // Через $derived: app меняется после каждого действия, а проверять нужно только при смене хранилища.
+  // Restore standard folders when a previously unavailable system returns.
   const root = $derived(app.vault.root);
+  const enabled = $derived(app.vault.systems.map(s => s.id).join(',') + '|' + app.vault.systemsOff.join(','));
   $effect(() => {
+    void enabled;
     if (root) dispatch('adventures', 'ensureFolders');
   });
 

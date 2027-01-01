@@ -1,3 +1,4 @@
+import { roomRules } from '../src/systems/dnd5e/roomRules';
 import { coldSheet, conditionNotice, trackerHealth, trackerPanel } from '../src/systems/dnd5e/lssRoom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { allowedHealth, combatAction, healthTargets, sendHealth, syncHealth } from '../src/main/lssHealth';
@@ -8,7 +9,7 @@ import type { Combatant, InitiativeState } from '../src/modules/initiative/types
 const version = '2026-12-01T10:00:00Z';
 const member: RoomMember = { id:'m', name:'Hero', current:23, max:23, temp:3, damage:true, heal:true, freshness:'current', version };
 const c = { id:'hero', side:'party', card:{scope:'vault',id:'linked'}, hp:20, maxHp:23 } as Combatant;
-const request = {room:'r', member:'m', signal:new AbortController().signal, token:async ()=>'fake', current:()=>member};
+const request = {rules: roomRules, room:'r', member:'m', signal:new AbortController().signal, token:async ()=>'fake', current:()=>member};
 afterEach(() => vi.unstubAllGlobals());
 
 it('requests command scope only on explicit upgrade and keeps the existing room', () => {
@@ -34,7 +35,7 @@ it('matches only unique party members in the current fight and never resets an e
 });
 
 it('honours per-sheet actions, even when HP are zero', () => {
-  const m = updateRoster([member], 'character', {characterId:'m',actions:['health.heal'],snapshotVersion:version,
+  const m = updateRoster(roomRules, [member], 'character', {characterId:'m',actions:['health.heal'],snapshotVersion:version,
     freshness:'current',snapshot:{hp:{current:0,max:20}}})[0];
   expect(allowedHealth(m,1)).toBe(true);
   for (const n of [-1,0,1.5,Infinity]) expect(allowedHealth(m,n)).toBe(false);
@@ -65,7 +66,7 @@ it('only checks the original receipt after losing the POST response',async()=>{
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET']);
 });
 
-const sheet = updateRoster([member], 'character', {
+const sheet = updateRoster(roomRules, [member], 'character', {
   characterId: 'm', freshness: 'current', snapshotVersion: version,
   actions: ['hp.temp.set', 'condition.add', 'condition.remove', 'exhaustion.adjust',
     'resource.current.adjust', 'resource.current.reset', 'dice.roll'],
@@ -78,27 +79,27 @@ const sheet = updateRoster([member], 'character', {
 })[0]!;
 
 it('uses condition codes and honours sheet locks without confusing effects and conditions', () => {
-  expect(combatAction(sheet, { type: 'condition.remove', condition: 'prone' })).toBeUndefined();
-  expect(combatAction(sheet, { type: 'condition.add', condition: 'blinded' })).toBeUndefined();
-  expect(combatAction(sheet, { type: 'condition.remove', condition: 'blinded' })).toBeDefined();
-  expect(combatAction(sheet, { type: 'condition.add', condition: 'charmed' })).toBeDefined();
+  expect(combatAction(roomRules, sheet, { type: 'condition.remove', condition: 'prone' })).toBeUndefined();
+  expect(combatAction(roomRules, sheet, { type: 'condition.add', condition: 'blinded' })).toBeUndefined();
+  expect(combatAction(roomRules, sheet, { type: 'condition.remove', condition: 'blinded' })).toBeDefined();
+  expect(combatAction(roomRules, sheet, { type: 'condition.add', condition: 'charmed' })).toBeDefined();
 });
 
 it('bounds exhaustion and only permits known resources with a maximum for reset', () => {
-  expect(combatAction(sheet, { type: 'exhaustion.adjust', delta: -1 })).toBeUndefined();
-  expect(combatAction(sheet, { type: 'exhaustion.adjust', delta: 1 })).toBeDefined();
-  expect(combatAction(sheet, { type: 'resource.current.adjust', resourceId: 'other', delta: 1 })).toBeUndefined();
-  expect(combatAction(sheet, { type: 'resource.current.adjust', resourceId: 'b', delta: 1 })).toBeDefined();
-  expect(combatAction(sheet, { type: 'resource.current.reset', resourceId: 'b' })).toBeUndefined();
-  expect(combatAction(sheet, { type: 'resource.current.reset', resourceId: 'a' })).toBeDefined();
+  expect(combatAction(roomRules, sheet, { type: 'exhaustion.adjust', delta: -1 })).toBeUndefined();
+  expect(combatAction(roomRules, sheet, { type: 'exhaustion.adjust', delta: 1 })).toBeDefined();
+  expect(combatAction(roomRules, sheet, { type: 'resource.current.adjust', resourceId: 'other', delta: 1 })).toBeUndefined();
+  expect(combatAction(roomRules, sheet, { type: 'resource.current.adjust', resourceId: 'b', delta: 1 })).toBeDefined();
+  expect(combatAction(roomRules, sheet, { type: 'resource.current.reset', resourceId: 'b' })).toBeUndefined();
+  expect(combatAction(roomRules, sheet, { type: 'resource.current.reset', resourceId: 'a' })).toBeDefined();
 });
 
 it('rejects stale, unsupported or forged commands even if the sheet supports dice', () => {
   const cmd = { type: 'hp.temp.set', amount: 4 } as const;
-  expect(combatAction({ ...sheet, freshness: 'stale' }, cmd)).toBeUndefined();
-  expect(combatAction({ ...sheet, actions: [] }, cmd)).toBeUndefined();
-  expect(combatAction(sheet, { type: 'dice.roll' } as never)).toBeUndefined();
-  for (const amount of [-1, 0.1, Infinity]) expect(combatAction(sheet, { ...cmd, amount })).toBeUndefined();
+  expect(combatAction(roomRules, { ...sheet, freshness: 'stale' }, cmd)).toBeUndefined();
+  expect(combatAction(roomRules, { ...sheet, actions: [] }, cmd)).toBeUndefined();
+  expect(combatAction(roomRules, sheet, { type: 'dice.roll' } as never)).toBeUndefined();
+  for (const amount of [-1, 0.1, Infinity]) expect(combatAction(roomRules, sheet, { ...cmd, amount })).toBeUndefined();
 });
 
 it('sends zero as an absolute temporary HP replacement, stripping unexpected fields', async () => {
@@ -225,7 +226,7 @@ it('offers on-demand HP only for a sleeping, eligible sheet without claiming per
 
 it('spends only a granted charge from the sheet spell, independently of slots and resources', () => {
   const cmd = { type: 'spell.charge.spend', spellId: 'mark' } as const;
-  const hero = updateRoster([member], 'character', {
+  const hero = updateRoster(roomRules, [member], 'character', {
     characterId: member.id, freshness: 'current', actions: [cmd.type],
     snapshot: {
       spellSlots: [{ amount: 3, filled: 0 }],
@@ -241,9 +242,9 @@ it('spends only a granted charge from the sheet spell, independently of slots an
   const panel = trackerPanel({ status: 'live', members: [hero], targets: { hero: member.id }, write: true }, 'hero');
   expect(panel?.allowed).toEqual(['charge']);
   expect(panel?.member.details?.charges).toHaveLength(2);
-  expect(combatAction(hero, cmd)).toEqual(cmd);
+  expect(combatAction(roomRules, hero, cmd)).toEqual(cmd);
   for (const spellId of ['catalog', 'counter', 'empty', 'ordinary'])
-    expect(combatAction(hero, { ...cmd, spellId })).toBeUndefined();
-  expect(combatAction({ ...hero, freshness: 'stale' }, cmd)).toBeUndefined();
-  expect(combatAction({ ...hero, actions: [] }, cmd)).toBeUndefined();
+    expect(combatAction(roomRules, hero, { ...cmd, spellId })).toBeUndefined();
+  expect(combatAction(roomRules, { ...hero, freshness: 'stale' }, cmd)).toBeUndefined();
+  expect(combatAction(roomRules, { ...hero, actions: [] }, cmd)).toBeUndefined();
 });

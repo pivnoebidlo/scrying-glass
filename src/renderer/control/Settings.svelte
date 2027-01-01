@@ -1,6 +1,7 @@
 <!-- Settings window: the General section (interface language, theme, updates), a section of every module that has
      settings, and About (version, links, license, credits). -->
 <script lang="ts">
+  import { PLUGINS } from '../../systems/plugins';
   import Lead from '../lib/Lead.svelte';
   import { hint } from '../../shared/hotkeys';
   import { HIDDEN_THEMES, THEMES, type ThemeSetting } from '../../shared/vault';
@@ -15,7 +16,7 @@
   import { LANGS, type LangSetting } from '../../shared/i18n';
   import { workspace } from './workspace.svelte';
   import { onMount } from 'svelte';
-  import type { UpdateInfo, UpdateSettings } from '../../shared/updates';
+  import type { SystemUpdateAction, SystemUpdateStatus, UpdateInfo, UpdateSettings } from '../../shared/updates';
   import type { TitleBarSetting } from '../../shared/api';
 
   // Updates: the setting and the result of «Check now».
@@ -38,6 +39,27 @@
     updates = await window.api.updateSettings();
     version = await window.api.appVersion();
   });
+  function editions(family: string) {
+    return PLUGINS.find(p => p.family === family)?.systems.map(system => system.title).join(', ') || family;
+  }
+  let rules = $state<SystemUpdateStatus | null>(null);
+  let rulesBusy = $state(false);
+  let rulesFailed = $state(false);
+  let rulesChecked = $state(false);
+  async function changeRules(action: SystemUpdateAction) {
+    rulesBusy = true;
+    rulesFailed = false;
+    try {
+      rules = await window.api.systemUpdate(action);
+      rulesChecked = action === 'check';
+    } catch {
+      rulesFailed = true;
+      rulesChecked = false;
+    } finally {
+      rulesBusy = false;
+    }
+  }
+  onMount(() => { void changeRules('status'); });
   async function checkNow() {
     checking = true;
     found = await window.api.checkForUpdates();
@@ -174,6 +196,33 @@
           <label class="check"><input type="checkbox" checked={updates.check} onchange={async (e) => (updates = await window.api.setUpdateSettings({ check: e.currentTarget.checked }))} /> {t('updates.onLaunch')}</label>
           <button class="btn" disabled={checking} onclick={checkNow}>{t('updates.checkNow')}</button>
         </div>
+        {#if rules}
+          <div class="setting">
+            <div class="info">
+              <div class="name">{t('rulesUpdate.title')}</div>
+              <div class="desc" role="status">
+                {#if rulesFailed}{t('rulesUpdate.error')}
+                {:else if rules.restart}{t('rulesUpdate.restart')}
+                {:else if rulesBusy}{t('updates.checking')}
+                {:else if rules.available}{t('rulesUpdate.found', { family: editions(rules.available.family), release: rules.available.release })}
+                {:else if rules.offline}{t('rulesUpdate.offline')}
+                {:else if rulesChecked}{t('rulesUpdate.latest')}
+                {:else if rules.recovered}{t('rulesUpdate.recovered')}
+                {:else}{t('rulesUpdate.desc')}{/if}
+              </div>
+            </div>
+            {#if !rules.restart}
+              {#if rules.installed}
+                <button class="btn" disabled={rulesBusy} onclick={() => changeRules('rollback')}>{t('rulesUpdate.rollback')}</button>
+              {/if}
+              {#if rules.available && !rulesFailed}
+                <button class="btn" disabled={rulesBusy} onclick={() => changeRules('install')}>{t('rulesUpdate.install')}</button>
+              {:else}
+                <button class="btn" disabled={rulesBusy || rules.offline} onclick={() => changeRules('check')}>{t('updates.checkNow')}</button>
+              {/if}
+            {/if}
+          </div>
+        {/if}
       {:else if parts}
         <h2>{t('parts.title')}</h2>
         <p class="faint">{t('parts.text')}</p>

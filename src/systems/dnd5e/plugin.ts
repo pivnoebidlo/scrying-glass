@@ -30,12 +30,11 @@ const dnd = (id: 'dnd5e-2024' | 'dnd5e-2014', title: string, short: string): Sys
   shape: { ofKind: (kind) => (kind === 'character' ? 'sheet' : 'block'), ofStats: (s) => (character.isCharacter(s) ? 'sheet' : 'block') },
 });
 
-export const dnd5ePlugin: SystemPlugin = {
+export const plugin: SystemPlugin = {
   family: 'dnd5e',
   title: 'D&D 5e',
   systems: [dnd('dnd5e-2024', 'D&D 5e (2024)', '2024'), dnd('dnd5e-2014', 'D&D 5e (2014)', '2014')],
   // Adventures from before the choice of systems are D&D.
-  legacy: 'dnd5e-2024',
   uses: ['worldtime', 'names', 'npc', 'tavern', 'settlement', 'hooks'],
   sheetEntries: ['spell'],
   sheetResources: character.sheetResources,

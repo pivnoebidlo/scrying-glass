@@ -15,8 +15,6 @@ export interface SystemPlugin {
   readonly title: string;
   // Its systems, in the order of choice (the first one is the default of the family).
   systems: SystemDef[];
-  // The system of data made before the systems existed (old adventures and initiative): one plugin may claim it.
-  legacy?: string;
   // Types of compendium entries of the family (spells, items…) and the line under an entry's title by type.
   entryTypes?: Record<string, TypeDef>;
   entrySubtitle?: Record<string, (fields: Record<string, FieldValue>) => string>;

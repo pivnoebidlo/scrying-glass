@@ -1,3 +1,7 @@
+import { systemLaunch } from './systemLaunch';
+import { systemFeed } from './systemFeed';
+import { DEFAULT_REPO_URL } from '../shared/repo';
+import { version as hostVersion } from '../../package.json';
 // Ядро: единое состояние, хранилище, сохранение, загрузка модулей, IPC.
 import { makeMapClip } from './youtubeMap';
 import type { ClipResult, MapClip } from '../shared/youtubeMap';
@@ -7,7 +11,7 @@ import { initializeRoomWallets, roomCard } from './lssCards';
 import { LssSheetWindows } from './lssSheetWindow';
 import { LssRoom } from './lssRoom';
 import type { CombatCommand, RoomAction, RoomCardAction, SheetMode, SheetWindowAction } from '../shared/lssRoom';
-import { app, BrowserWindow, ipcMain, dialog, nativeImage, nativeTheme, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, dialog, nativeImage, nativeTheme, protocol, shell } from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { moduleList } from '../modules';
@@ -32,7 +36,8 @@ import type { PortraitsState } from '../modules/portraits/types';
 import { clipboardImage, copyImageFile, freeName, isDir, readJson, writeJsonAtomic } from './files';
 import { scanVault } from './scan';
 import { adventureOf, adventureHidden, roleFolderHere, adventureTheme, COVER_FILE, currentSystem, renameAdventurePaths, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../shared/adventures';
-import { defaultSystem, systemOf, importersOf, LEGACY_SYSTEM, setSystemsOff } from '../systems';
+import { anchorLanguage } from './anchor';
+import { roomRulesFor, defaultSystem, systemOf, importersOf, LEGACY_EDITIONS, setSystemsOff } from '../systems';
 import { PLUGINS } from '../systems/plugins';
 import { loadSystemPacks, ownPackFile, packBooks, savePack, systemPacks } from './syspacks';
 import { deleteWords, discard, emptyTrash, listTrash, onTrashChanged, pruneTrash, purgeTrash, restoreFromTrash, setTrashSettings, trashSettings } from './trash';
@@ -65,7 +70,6 @@ import { importNameLists, listNameLists, namesDir } from './names';
 import { checkForUpdates, downloadUpdate, installUpdate } from './updates';
 import { buildMenu } from './menu';
 import { CARD_HANDOUT } from '../modules/handouts/types';
-import { restExpectation } from '../shared/rest';
 import { restCandidate, restSheets } from './rest';
 import type { RestTarget } from '../shared/rest';
 import { syncInspiration, withInspiration, type InspirationEdit } from '../modules/initiative/inspiration';
@@ -232,6 +236,14 @@ app.on('before-quit', () => {
   lssRoom.shutdown();
   sheetWindow.stop();
 });
+// Lab deliberately doesn't register the release application's URL scheme.
+// The renderer only learns whether the current challenge accepted the link.
+ipcMain.handle('lss:lab-return', async event => {
+  if (app.getName() !== 'Scrying Glass Lab' || event.sender !== getControlWindow()?.webContents ||
+      lssRoom.view.status !== 'waiting') return false;
+  const url = (await clipboard.readText()).trim();
+  return url.length <= 8192 && lssRoom.receive(url);
+});
 ipcMain.handle('lss:room', (event, action?: RoomAction) => {
   if (event.sender !== getControlWindow()?.webContents) throw new Error('GM only');
   if (action === 'autoSheetOn' || action === 'autoSheetOff' || action === 'autoSheetSmart') {
@@ -270,7 +282,8 @@ ipcMain.handle('lss:sheetCommand', (event, id: string, member: string, command: 
       linkedId(card) === member && folderOf(ref)?.startsWith(adv.current + '/'));
   }, expected === undefined ? undefined : () => {
     const current = lssRoom.view.members.find(m => m.id === member);
-    return !!current && current.freshness === 'current' && restExpectation(current, command) === expected;
+    const rules = roomRulesFor(currentSystem(state.adventures));
+    return !!current && current.freshness === 'current' && !!rules && rules.restExpectation(current, command) === expected;
   });
 });
 
@@ -368,13 +381,12 @@ function loadSettings() {
 // Settings → Game systems (and only then its data is downloaded). The very first launch asks instead (ChooseSystems).
 function meetNewSystems() {
   const builtIn = PLUGINS.flatMap((p) => p.systems.map((s) => s.id));
-  const legacy = LEGACY_SYSTEM ? PLUGINS.find((p) => p.systems.some((s) => s.id === LEGACY_SYSTEM))?.systems.map((s) => s.id) ?? [] : [];
-  const known = settings.systemsKnown ?? legacy;
+  const known = settings.systemsKnown ?? LEGACY_EDITIONS;
   const fresh = builtIn.filter((id) => !known.includes(id));
   if (!fresh.length && settings.systemsKnown) return;
   settings = {
     ...settings,
-    systemsKnown: builtIn,
+    systemsKnown: [...new Set([...known, ...builtIn])],
     ...(settings.systemsChosen === false ? {} : { systemsOff: [...new Set([...(settings.systemsOff ?? []), ...fresh])] }),
   };
   // The very first launch is saved with the choice.
@@ -392,6 +404,7 @@ const vaultStateFile = () => path.join(vaultRoot!, DATA_DIR, 'state.json');
 function vaultState(): VaultState {
   return {
     root: vaultRoot,
+    demoLanguage: anchorLanguage(path.join(app.getPath('userData'), 'demos'), vaultRoot),
     name: vaultRoot ? path.basename(vaultRoot) : '',
     tree: vaultTree,
     recent: settings.recent,
@@ -648,7 +661,7 @@ function setHotkeysSetting(map: Record<string, string> | null): VaultState {
   return vaultState();
 }
 
-// Отключить ненужные ролевые системы (все сразу нельзя — setSystemsOff оставит хотя бы одну).
+// Отключить ненужные ролевые системы.
 function setSystemsOffSetting(list: string[]): VaultState {
   settings = { ...settings, systemsOff: setSystemsOff(list) };
   writeJsonAtomic(settingsFile(), settings);
@@ -690,8 +703,9 @@ function contentChanged() {
 // ---------- Рассылка состояния ----------
 function broadcastState() {
   const adv = state.adventures;
-  lssRoom.select(vaultRoot, adv?.current && !adventureHidden(adv, adv.current) && !adv.supplements?.[adv.current] &&
-    importersOf(currentSystem(adv)).some(i => i.id === 'lss') ? adv.current : undefined);
+  const adventure = adv?.current && !adventureHidden(adv, adv.current) && !adv.supplements?.[adv.current] ? adv.current : undefined;
+  const rules = adventure ? roomRulesFor(currentSystem(adv)) : undefined;
+  lssRoom.select(vaultRoot, rules ? adventure : undefined, rules);
   publishRoom();
   // Another adventure may bring another theme.
   if (themeNow() !== themeApplied) applyTheme();
@@ -2611,6 +2625,15 @@ ipcMain.handle('updates:setSettings', (_event, next: Partial<UpdateSettings>) =>
   settings = { ...settings, updates: { ...updateSettings(), ...next } };
   writeJsonAtomic(settingsFile(), settings);
   return updateSettings();
+});
+let feed: ReturnType<typeof systemFeed> | undefined;
+ipcMain.handle('systems:update', (event, action) => {
+  const launch = systemLaunch();
+  if (!launch || event.sender !== getControlWindow()?.webContents ||
+      !['status', 'check', 'install', 'rollback'].includes(action)) return null;
+  feed ??= systemFeed(launch.root, hostVersion, launch.key, app.getPath('userData'),
+    DEFAULT_REPO_URL, () => !!settings.repo?.officialOff, launch.recovered);
+  return feed(action);
 });
 ipcMain.handle('updates:check', () => checkForUpdates());
 ipcMain.handle('updates:open', (_event, url: string) => (isReleaseUrl(url) ? shell.openExternal(url) : undefined));

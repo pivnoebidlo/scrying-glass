@@ -9,7 +9,7 @@ import type { Combatant, Encounter, InitiativeState, StripSettings } from './typ
 import { currentSystem, type AdventuresState } from '../../shared/adventures';
 import { packOf } from '../../systems/packs';
 import type { PlayersState } from '../players/main';
-import { afterDamage, changeHealth, syncLocalHealth } from './health';
+import { afterDamage, changeHealth, markDeathSave, syncLocalHealth } from './health';
 import { atTable, syncTable } from './table';
 
 import { setInspiration } from './inspiration';
@@ -132,18 +132,7 @@ export default defineModule({
       return !encounter && ('card' in changes || 'side' in changes) ? syncSheets(next) : next;
     },
 
-    markDeathSave(s, { id, track, mark }: { id: string; track: 'success' | 'failure'; mark: number }) {
-      if ((track !== 'success' && track !== 'failure') || !Number.isInteger(mark) || mark < 1 || mark > 3) return s;
-      const row = s.combatants.find(c => c.id === id);
-      if (!row || row.side !== 'party' || row.hp !== 0) return s;
-      const saves = row.deathSaves ?? { success: 0, failure: 0 };
-      const other = track === 'success' ? 'failure' : 'success';
-      if (saves[other] === 3 && saves[track] < mark) return s;
-      const value = saves[track] === mark ? mark - 1 : mark;
-      const deathSaves = { ...saves, [track]: value };
-      if (deathSaves.failure < 3) delete deathSaves.massive;
-      return patch(s, id, c => ({ ...c, deathSaves }));
-    },
+    markDeathSave,
 
     moveEntry(s, { from, to }: { from: string; to: string }) {
       const move = (c: Combatant): Combatant => c.entry?.path === from ? { ...c, entry: { ...c.entry, path: to } } : c;

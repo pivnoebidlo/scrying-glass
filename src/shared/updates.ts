@@ -41,3 +41,12 @@ export function isNewer(a: string, b: string): boolean {
 
 // Only release pages of the app's own repository are opened from the banner.
 export const isReleaseUrl = (url: string) => url.startsWith(RELEASES_PAGE);
+
+export type SystemUpdateAction = 'status' | 'check' | 'install' | 'rollback';
+export interface SystemUpdateStatus {
+  offline: boolean;
+  installed: boolean;
+  restart: boolean;
+  recovered: boolean;
+  available?: { family: string; release: number };
+}

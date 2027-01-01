@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { RoomRules } from '../shared/lssRoom';
 import { api, authorize, clientId, events, parseReturn, redirect, updateRoster } from './lssProtocol';
 import { combatAction, sendHealth, type ConfirmedDamage } from './lssHealth';
 import type { CombatCommand, HealthResult, RoomAction, RoomView } from '../shared/lssRoom';
@@ -97,12 +98,15 @@ export class LssRoom {
     } catch { throw new StorageFailure(); }
   }
 
-  select(root: string | null, adventure?: string) {
-    const key = root && adventure ? createHash('sha256').update(JSON.stringify([root, adventure])).digest('hex') : '';
-    if (this.key === key) return;
+  private rules?: RoomRules;
+
+  select(root: string | null, adventure?: string, rules?: RoomRules) {
+    const key = root && adventure && rules ? createHash('sha256').update(JSON.stringify([root, adventure])).digest('hex') : '';
+    if (this.key === key && this.rules === rules) return;
     this.stop();
     this.log = new RoomActivity();
     this.key = key;
+    this.rules = rules;
     this.session = undefined;
     this.view = { adventure: key ? adventure : undefined, status: 'idle', members: [] };
     if (key && fs.existsSync(this.file)) {
@@ -132,15 +136,17 @@ export class LssRoom {
 
   async health(member: string, amount: CombatCommand, valid: () => boolean, beforeSend?: () => boolean): Promise<HealthResult> {
     const current = () => valid() ? this.view.members.find(m => m.id === member) : undefined;
+    const rules = this.rules;
+    if (!rules) return 'unavailable';
     const hero = current();
     if (!hero || !this.session?.write || !this.session.command || this.view.status !== 'live' ||
         this.inFlight.has(member)) return 'unavailable';
-    const granted = !!combatAction(hero, amount);
+    const granted = !!combatAction(rules, hero, amount);
     // Cold sheets may not yet advertise HP controls. Only queue a numeric
     // adjustment until its exact grant arrives. All other actions need a grant upfront.
     if (!granted && !(typeof amount === 'number' && Number.isSafeInteger(amount) && amount !== 0 &&
         !hero.damage && !hero.heal)) return 'unavailable';
-    const wait = this.prepare?.(member, () => !!combatAction(this.view.members.find(m => m.id === member), amount));
+    const wait = this.prepare?.(member, () => !!combatAction(rules, this.view.members.find(m => m.id === member), amount));
     if (!granted && !wait) return 'unavailable';
     const signal = this.task.signal;
     let result: HealthResult = 'unavailable';
@@ -148,9 +154,9 @@ export class LssRoom {
     this.show('live', this.view.members);
     try {
       if (wait && (!await wait || signal.aborted || this.view.status !== 'live' ||
-          !combatAction(current(), amount))) return 'unavailable';
+          !combatAction(rules, current(), amount))) return 'unavailable';
       result = await sendHealth({
-        member, amount, signal, room: this.session.room, current, beforeSend, onDamage: this.onDamage,
+        rules, member, amount, signal, room: this.session.room, current, beforeSend, onDamage: this.onDamage,
         token: async rejected => {
           const session = await this.access(signal, rejected);
           if (!session.write) throw new AuthFailure();
@@ -269,7 +275,8 @@ export class LssRoom {
           arm();
           if (Date.now() - started > 30000) delay = 1000;
           if (event.kind === 'heartbeat') continue;
-          const members = updateRoster(this.view.members, event.kind, event.data);
+          if (!this.rules) return;
+          const members = updateRoster(this.rules, this.view.members, event.kind, event.data);
           this.log.update(members, event.kind === 'character' ? event.data?.characterId : undefined);
           if (event.kind === 'character') {
             const id = event.data?.characterId;

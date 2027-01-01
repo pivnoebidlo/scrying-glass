@@ -9,11 +9,16 @@ import type { MapData } from '../modules/maps/types';
 import type { Weather } from '../modules/maps/weather';
 import { anchorStory } from './anchorStory';
 
+const demoRoot = (parent: string, lang: 'ru' | 'en') => path.join(parent, 'Crooked Anchor ' + lang);
+export function anchorLanguage(parent: string, root: string | null) {
+  return (['ru', 'en'] as const).find(lang => root === demoRoot(parent, lang));
+}
+
 // One editable vault per language. Never repair or overwrite a GM's copy on launch.
 export function anchorVault(parent: string, assets: string, language: string) {
   const ru = language === 'ru';
   const lang = ru ? 'ru' : 'en';
-  const root = path.join(parent, 'Crooked Anchor ' + lang);
+  const root = demoRoot(parent, lang);
   const stateFile = '.scrying-glass/state.json';
   if (fs.existsSync(path.join(root, stateFile))) return root;
   fs.mkdirSync(parent, { recursive: true });
@@ -21,7 +26,8 @@ export function anchorVault(parent: string, assets: string, language: string) {
   try {
     const title = ru ? 'Последняя ночь в «Кривом якоре»' : 'Last Night at the Crooked Anchor';
     const file = (role: FolderRole, name: string) => {
-      const folder = roleNames()[role][0]!;
+      const names = roleNames()[role];
+      const folder = (ru && names.find(n => /[а-яё]/i.test(n))) || names[0]!;
       if (folder === '.' || folder === '..' || /[\\/]/.test(folder)) throw new Error('Invalid folder name');
       const dir = title + '/' + folder;
       fs.mkdirSync(path.join(temp, dir), { recursive: true });

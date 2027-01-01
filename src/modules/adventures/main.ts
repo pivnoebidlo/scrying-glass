@@ -4,7 +4,7 @@ import { readSheetTheme, type SheetChoice } from '../../shared/sheetTheme';
 import * as fs from 'node:fs';
 import { defineModule, type ModuleContext } from '../../shared/module';
 import { isTheme, type ThemeSetting } from '../../shared/vault';
-import { isSupplement, looksLikeAdventure, withRecent, missingFolders, SUPPLEMENT_KINDS, type AdventuresState, type SupplementKind } from '../../shared/adventures';
+import { cleanAdventureName, adventureHidden, systemFor, isSupplement, looksLikeAdventure, withRecent, missingFolders, SUPPLEMENT_KINDS, type AdventuresState, type SupplementKind } from '../../shared/adventures';
 
 const initialState: AdventuresState = { list: [], current: null, initialized: false, systems: {} };
 
@@ -15,7 +15,8 @@ function sync(s: AdventuresState, ctx: ModuleContext): AdventuresState {
   const top = tree.folders.map((f) => f.path);
   let list = s.list.filter((p) => top.includes(p));
   if (!s.initialized) list = tree.folders.filter(looksLikeAdventure).map((f) => f.path);
-  const current = s.current !== null && list.includes(s.current) ? s.current : (list[0] ?? null);
+  const available = (path: string) => !adventureHidden({ ...s, list }, path);
+  const current = s.current !== null && list.includes(s.current) && available(s.current) ? s.current : (list.find(available) ?? null);
   const same = list.length === s.list.length && list.every((p, i) => p === s.list[i]) && current === s.current;
   if (same && s.initialized) return s;
   return { ...s, list, current, initialized: true, ...kept(s, list) };
@@ -36,6 +37,7 @@ function kept(s: AdventuresState, list: string[]): Pick<AdventuresState, 'supple
 function ensure(s: AdventuresState, ctx: ModuleContext): boolean {
   let created = false;
   for (const a of s.list) {
+    if (adventureHidden(s, a)) continue;
     const folder = ctx.vault.tree?.folders.find((f) => f.path === a);
     const dir = ctx.vault.resolve(a);
     if (!folder || !dir) continue;
@@ -45,6 +47,13 @@ function ensure(s: AdventuresState, ctx: ModuleContext): boolean {
     }
   }
   return created;
+}
+
+// Only new folders may adopt the fallback. Previously assigned systems survive re-marking.
+function newSystems(s: AdventuresState, path: string, explicit?: string) {
+  const active = systemFor(s, null);
+  const id = explicit || (!s.systems?.[path] && active !== systemFor(s, path) ? active : undefined);
+  return id ? { ...s.systems, [path]: id } : s.systems;
 }
 
 export default defineModule({
@@ -67,6 +76,7 @@ export default defineModule({
         ...s,
         list: [...s.list, path].sort((a, b) => a.localeCompare(b, 'ru')),
         current: path,
+        systems: newSystems(s, path),
         ...(supplement ? { supplements: { ...s.supplements, [path]: supplement } } : {}),
       };
       next.recent = withRecent(next, path);
@@ -105,7 +115,8 @@ export default defineModule({
     // Новое приключение: папка со стандартными подпапками. Название с «/» и подобным не годится.
     // system — его ролевая система (нет — как у хранилища).
     create(s, { name, system, supplement }: { name: string; system?: string; supplement?: SupplementKind }, ctx) {
-      const clean = name.replace(/[/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const clean = cleanAdventureName(name);
+      if (s.list.includes(clean)) return s;
       const dir = clean && !clean.startsWith('.') ? ctx.vault.resolve(clean) : null;
       if (!dir) return s;
       fs.mkdirSync(dir, { recursive: true });
@@ -114,7 +125,7 @@ export default defineModule({
         ...s,
         list: [...new Set([...s.list, clean])].sort((a, b) => a.localeCompare(b, 'ru')),
         current: clean,
-        systems: system ? { ...s.systems, [clean]: system } : s.systems,
+        systems: newSystems(s, clean, system),
         ...(supplement ? { supplements: { ...s.supplements, [clean]: supplement } } : {}),
       };
       next.recent = withRecent(next, clean);

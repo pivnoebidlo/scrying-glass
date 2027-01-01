@@ -58,6 +58,8 @@ export interface BackupInfo {
 }
 
 export interface Api {
+  systemUpdate(action: import('./updates').SystemUpdateAction): Promise<import('./updates').SystemUpdateStatus | null>;
+  activeSystems(): Promise<string[]>;
   getState(): Promise<AppState>;
   dispatch<K extends ModuleId, A extends ActionName<K>>(module: K, name: A, ...payload: ActionArgs<K, A>): Promise<AppState>;
   onState(cb: (state: AppState) => void): void;
@@ -122,6 +124,7 @@ export interface Api {
   lssCard(request: import('./lssRoom').RoomCardAction): Promise<CardRef | null>;
   lssSheetMemory(): Promise<number>;
   lssSheetWindow(member: string, action: import('./lssRoom').SheetWindowAction): Promise<boolean>;
+  lssLabReturn?(): Promise<boolean>;
   lssRoom(action?: import('./lssRoom').RoomAction): Promise<import('./lssRoom').RoomView>;
   onLssRoom(cb: (room: import('./lssRoom').RoomView) => void): () => void;
   importerTableSize(importer: string): Promise<number>;

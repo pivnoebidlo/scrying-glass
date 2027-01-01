@@ -736,9 +736,12 @@ function readImport(file: string): Bundle {
 }
 
 // Importers of characters from other services — the systems' (SystemPlugin.importers; D&D: Long Story Short).
-const IMPORTERS: CardImporter[] = PLUGINS.flatMap((p) => p.importers ?? []);
-const importerOf = (id: string) => IMPORTERS.find((i) => i.id === id);
-const importerFor = (json: unknown) => IMPORTERS.find((i) => i.detect(json));
+// Packs can be installed and removed while the app is running.
+const importers = (): CardImporter[] => [
+  ...PLUGINS.flatMap(p => p.importers ?? []), ...systems.flatMap(s => s.importers ?? []),
+];
+const importerOf = (id: string) => importers().find((i) => i.id === id);
+const importerFor = (json: unknown) => importers().find((i) => i.detect(json));
 
 // An importer's data (LSS: spell numbers → names) — a file of the library that the GM's account fills; not in the
 // app's repository.

@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { adventureHidden, currentSystem, inCurrentFamily, shownAdventures, systemFor, visibleIn, type AdventuresState } from '../src/shared/adventures';
 import { scenesFor, type ScenesState } from '../src/modules/scenes/types';
 import { entryFamily, parseEntry } from '../src/shared/compendium';
-import { LEGACY_SYSTEM, enabledSystems, familyOf, setSystemsOff, systems } from '../src/systems';
+import adventures from '../src/modules/adventures/main';
+import { run, ctx, tree } from './helpers';
+import { SYSTEMLESS, LEGACY_SYSTEM, enabledSystems, familyOf, setSystemsOff, systems } from '../src/systems';
 import { isDnd } from '../src/systems/dnd5e/here';
 import { readFileSync } from 'node:fs';
 import { validatePack, type SystemPack } from '../src/shared/syspack';
@@ -49,10 +51,36 @@ describe('система записи справочника', () => {
 describe('отключённые системы', () => {
   afterEach(() => setSystemsOff([]));
 
-  it('не предлагаются; все сразу отключить нельзя, неизвестные id отбрасываются', () => {
+  it('не предлагаются; можно отключить все, неизвестные id отбрасываются', () => {
     expect(setSystemsOff(['dnd5e-2014', 'нечто'])).toEqual(['dnd5e-2014']);
     expect(enabledSystems().map((s) => s.id)).not.toContain('dnd5e-2014');
-    expect(setSystemsOff(systems.map((s) => s.id))).toEqual([]);
+    const ids = systems.map(s => s.id);
+    expect(setSystemsOff([...ids, ...ids])).toEqual(ids);
+    expect(enabledSystems()).toEqual([]);
+    const a = adv({ Дрезден: SYSTEMLESS }, null);
+    expect(currentSystem(a)).toBe(SYSTEMLESS);
+    expect(shownAdventures(a)).toEqual(['Дрезден']);
+    expect(systemFor(a, 'Страд')).toBe(LEGACY_SYSTEM);
+    setSystemsOff(ids.filter(id => id !== LEGACY_SYSTEM));
+    expect(shownAdventures(a)).toEqual(a.list);
+    expect(systemFor(a, 'Дрезден')).toBe(SYSTEMLESS);
+  });
+
+  it('папка без активных правил остаётся видимой после включения системы', () => {
+    setSystemsOff(systems.map(s => s.id));
+    const a = run(adventures, adv(undefined, null), 'mark', { path: 'Мост' });
+    expect(currentSystem(a)).toBe(SYSTEMLESS);
+    setSystemsOff([]);
+    expect(currentSystem(a)).toBe(SYSTEMLESS);
+    expect(systemFor(a, 'Страд')).toBe(LEGACY_SYSTEM);
+  });
+
+  it('не создаёт папки и не подменяет приключение с отсутствующей системой', () => {
+    const a = adv({ Страд: 'missing', Дрезден: 'missing' }, null);
+    const c = ctx(tree(['Страд/maps/a.png']));
+    c.vault.resolve = () => { throw Error('unexpected filesystem access'); };
+    expect(run(adventures, a, 'ensureFolders', undefined, c)).toBe(a);
+    expect(run(adventures, a, 'create', { name: 'Страд', system: SYSTEMLESS })).toBe(a);
   });
 
   it('по умолчанию — первая включённая, если обычная отключена', () => {

@@ -17,5 +17,6 @@
       {#each list.filter((s) => s.family === f.id) as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
     </optgroup>
   {/each}
-   {#if value === SYSTEMLESS}<option {value}>{t('welcome.systemless')}</option>{:else if !known}<option {value}>{systems.find((s) => s.id === value)?.title ?? value}{systems.some((s) => s.id === value) ? t('adv.systemOff') : ''}</option>{/if}
+  <option value={SYSTEMLESS}>{t('welcome.systemless')}</option>
+  {#if value !== SYSTEMLESS && !known}<option {value}>{systems.find((s) => s.id === value)?.title ?? value}{systems.some((s) => s.id === value) ? t('adv.systemOff') : ''}</option>{/if}
 </select>

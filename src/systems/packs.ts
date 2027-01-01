@@ -10,7 +10,9 @@ import { blankStats, entryLine, evalFormula, fieldMap, heavyOf, insideTracks, lo
 import { COMMON_FIELDS, setPackTypes } from '../shared/compendium';
 import type { TypeDef } from '../shared/entrytypes';
 import { conditionValue, type CombatField, type TrackerDef } from './tracker';
-import { advancementFieldKeys, FAMILIES, nativeAdvancement, pluginResources, systems, type SystemDef } from '.';
+import { advancementFieldKeys, FAMILIES, reservedSystemId, nativeAdvancement, pluginResources, systems, type SystemDef } from '.';
+import { entries as adapters } from './generated/adapter';
+import { stockInventory } from './stockInventory';
 import { packAdvancementField } from '../shared/advancement';
 
 const packs = new Map<string, SystemPack>();
@@ -19,7 +21,7 @@ let registered: SystemPack[] | null = null;
 
 export const packOf = (id: string) => packs.get(id);
 export function advancementFields(pack: SystemPack) {
-  const keys = new Set(advancementFieldKeys(pack.id));
+  const keys = new Set(pack.advancementFields ?? advancementFieldKeys(pack.id));
   return sectionsFor(pack, 'character').flatMap((s) => s.fields.filter((f) => keys.has(f.key)).map(packAdvancementField));
 }
 
@@ -46,7 +48,7 @@ export function registerPacks(list: SystemPack[] | undefined) {
   families.clear();
   const types: Record<string, TypeDef> = {};
   for (const p of list) {
-    if (systems.some((s) => s.id === p.id)) continue;
+    if (reservedSystemId(p.id) || packs.has(p.id)) continue;
     packs.set(p.id, p);
     for (const t of p.entryTypes ?? []) types[t.id] ??= entryTypeOf(t, p.family ?? p.id);
     systems.push(systemOfPack(p));
@@ -95,6 +97,12 @@ function systemOfPack(p: SystemPack): SystemDef {
     },
     family: p.family ?? p.id,
     uses: p.uses ?? [],
+    sheetEntries: p.sheetEntries ?? [],
+    // Only compiled file importers for this exact system. A pack cannot
+    // request another system's account integration by claiming its family.
+    importers: Object.values(adapters).filter(a => a.system === p.id && p.importers?.includes(a.importer.id)).map(a => a.importer),
+    inventory: p.uses?.includes('inventory') && p.inventoryTypes
+      ? stockInventory(p.inventoryTypes, p.stockSection) : undefined,
     get about() {
       return p.about ? loc(p.about, getLang()) : undefined;
     },

@@ -15,6 +15,14 @@ export type SheetAction =
 export type ResourceCommand = Extract<SheetAction, { type: 'resource.current.adjust' | 'resource.current.reset' }>;
 export type CombatCommand = number | SheetAction;
 
+// The transport handles identity, freshness, permissions and retries. The active
+// system owns the interpretation of a sheet and the allowed edits to its fields.
+export interface RoomRules {
+  snapshot(raw: unknown): Pick<RoomMember, 'current' | 'max' | 'temp' | 'ac' | 'level' | 'details' | 'deathSaves'>;
+  sheetAction(member: RoomMember, command: SheetAction): SheetAction | undefined;
+  restExpectation(member: RoomMember, command: CombatCommand): string;
+}
+
 export interface RoomMember {
   localInspiration?: boolean;
   deathSaves?: { success: number; failure: number };

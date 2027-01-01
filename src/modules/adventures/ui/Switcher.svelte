@@ -6,7 +6,7 @@
   import { t } from '../../../renderer/lib/i18n.svelte';
   import { Castle, Check, ChevronsUpDown, LayoutGrid, CloudUpload, Download, Globe, Plus, Trash2, Upload, UserRoundPlus, UsersRound } from '@lucide/svelte';
   import { openRepo, repo } from '../../repo/ui/repo.svelte';
-  import { currentSystem, isSupplement, recentAdventures, roleFolderHere, shownAdventures, visibleIn } from '../../../shared/adventures';
+  import { cleanAdventureName, currentSystem, isSupplement, recentAdventures, roleFolderHere, shownAdventures, visibleIn } from '../../../shared/adventures';
   import SystemSelect from './SystemSelect.svelte';
   import { HIDDEN_THEMES, roleNames, THEMES, type ThemeSetting } from '../../../shared/vault';
   import { bestiary, connectCards } from '../../bestiary/ui/cards.svelte';
@@ -139,8 +139,9 @@
     if (msg) flash(msg.replace(/\n/g, '; '));
   }
 
+  const taken = $derived(ms.list.includes(cleanAdventureName(name)));
   async function create() {
-    if (!name.trim()) return;
+    if (taken || !name.trim()) return;
     await dispatch('adventures', 'create', { name, system: newSystem || system });
     name = '';
     creating = false;
@@ -191,7 +192,8 @@
         <form class="create" onsubmit={(e) => (e.preventDefault(), create())}>
           <!-- svelte-ignore a11y_autofocus -->
           <input type="text" placeholder={t('adv.namePlaceholder')} bind:value={name} autofocus />
-          <button class="btn primary" type="submit" disabled={!name.trim()}>{t('adv.create')}</button>
+          <button class="btn primary" type="submit" disabled={taken || !name.trim()}>{t('adv.create')}</button>
+        {#if taken}<span class="warn small">{t('adv.taken')}</span>{/if}
         </form>
         <label class="system"><span class="faint">{t('adv.system')}</span><SystemSelect value={newSystem || system} onchange={(v) => (newSystem = v)} /></label>
         <p class="hint faint"><Lead text={t('adv.foldersHint')} /></p>

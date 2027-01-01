@@ -31,6 +31,7 @@ export interface CardImporter {
   // Locally edited fields this service does not provide.
   keepStats?: string[];
   sheetConditionNames?(details: import('../shared/players').PhoneSheet['details']): string[];
+  roomRules?: import('../shared/lssRoom').RoomRules;
   roomConditions?(member: import('../shared/lssRoom').RoomMember): string[];
   initWallet?(member: import('../shared/lssRoom').RoomMember, base: unknown): unknown;
   roomStats?(member: import('../shared/lssRoom').RoomMember, base?: unknown): unknown;

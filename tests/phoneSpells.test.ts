@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readDetails } from '../src/main/lssSnapshot';
+import { readDetails } from '../src/systems/dnd5e/roomRules';
 import { phoneSpellLevels } from '../src/systems/dnd5e/phoneSpells';
 
 const casting = {

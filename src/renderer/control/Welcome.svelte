@@ -2,6 +2,7 @@
   import { FolderOpen, X, Play, Plus, Download } from '@lucide/svelte';
   import { dispatch, store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
+  import { tr } from '../../shared/i18n';
   import ChooseSystems from './ChooseSystems.svelte';
   import icon from '../../../build/icon.png';
 
@@ -11,6 +12,8 @@
   import { ui as sceneUi } from '../../modules/scenes/ui/ui.svelte';
   import anchor from './anchor.jpg';
 
+  let choice = $state<'ru' | 'en'>();
+  const language = $derived(choice ?? (store.state.vault.lang === 'ru' ? 'ru' : 'en'));
   let configured = false;
   let setup = $state(false);
   let busy = $state(false);
@@ -24,7 +27,7 @@
     busy = true;
     error = false;
     try {
-      const state = mode === 'demo' ? await dispatch('vault', 'demo') : await dispatch('vault', 'choose');
+      const state = mode === 'demo' ? await dispatch('vault', 'demo', { language }) : await dispatch('vault', 'choose');
       if (!state.vault.root) return;
       const tab = mode === 'demo' ? 'scenes' : 'adventures';
       workspace.sidebar = tab;
@@ -60,9 +63,15 @@
     {:else}
       <button class="demo" style:background-image={'linear-gradient(90deg, #090e17ee, #090e1744), url(' + anchor + ')'} disabled={busy} onclick={() => begin('demo')}>
         <span><Play size={14} /> {t('welcome.demo')}</span>
-        <strong>{t('welcome.anchor')}</strong>
-        <small>{t('welcome.intro')}</small>
+        <strong>{tr(language, 'welcome.anchor')}</strong>
+        <small>{tr(language, 'welcome.intro')}</small>
       </button>
+      <div class="demo-lang" role="group" aria-label={t('welcome.demoLanguage')} title={t('welcome.demoCopies')}>
+        <span>{t('welcome.demoLanguage')}</span>
+        {#each (['ru', 'en'] as const) as lang}
+          <button class="btn" disabled={busy} aria-pressed={language === lang} onclick={() => choice = lang}>{lang === 'ru' ? 'Русский' : 'English'}</button>
+        {/each}
+      </div>
       <p class="muted">{t('welcome.folder')}</p>
       <div class="actions">
         <button class="btn primary big" disabled={busy} onclick={() => begin('create')}><Plus size={16} /> {t('welcome.create')}</button>
@@ -124,6 +133,8 @@
     margin: 20px 0;
     text-shadow: 0 1px 5px #000;
   }
+  .demo-lang { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: -8px 0 24px; }
+  .demo-lang [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
   .demo:hover { border-color: #ffce7e; }
   .demo span { display: flex; align-items: center; gap: 6px; color: #ffda92; font-weight: 600; }
   .demo strong { font: 26px Georgia, serif; }

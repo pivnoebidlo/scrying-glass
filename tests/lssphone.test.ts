@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { getCard, saveCard, setCardsVault } from '../src/main/cards';
 import { allowPhoneLss, initPlayers, phoneRoomChanged, playerStatus, renewPlayer, setPlayersOn } from '../src/main/players';
 import type { PlayerSource } from '../src/main/playerserver';
-import { readDetails } from '../src/main/lssSnapshot';
+import { readDetails } from '../src/systems/dnd5e/roomRules';
 import { blankCharacter } from '../src/systems/dnd5e/character';
 import type { RoomMember, RoomView } from '../src/shared/lssRoom';
 import type { AppState } from '../src/shared/types';

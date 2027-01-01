@@ -6,11 +6,13 @@
   import { store } from '../../../renderer/lib/store.svelte';
   import { currentSystem } from '../../../shared/adventures';
   import { familyOf } from '../../../systems';
+  import { packOf } from '../../../systems/packs';
   import { PLUGINS } from '../../../systems/plugins';
   import { installContent, loadCatalogs, officialContent, repo } from './repo.svelte';
 
   const family = $derived(familyOf(currentSystem(store.state.adventures)));
-  const wanted = $derived(PLUGINS.find((p) => p.family === family)?.content ?? []);
+  const wanted = $derived((store.state.vault.systems, packOf(currentSystem(store.state.adventures))?.suggestedContent
+    ?? PLUGINS.find((p) => p.family === family)?.content ?? []));
   const missing = $derived(wanted.filter((id) => !store.state.vault.content.some((c) => c.id === id)));
   let failed = $state(false);
 

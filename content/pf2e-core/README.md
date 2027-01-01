@@ -14,6 +14,8 @@ with the author's permission (its files by compendium, cached in `node_modules/.
   The Russian book uses the Foundry translation for names, text and structured terms such as traits and sizes. Entries without a translation use the English text.
 - `system/pf2e.json` defines the sheet and tracker. Package release 9 added consumables. The app carries their remaining
   quantities forward into the shared inventory, where the GM and player can add, restock and spend items directly.
+- Release 10 (system format 17) declares advancement, shared inventory, sheet links, complex hazards and the optional
+  Pathbuilder importer. The application supplies the file converter. The package contains only data.
 - `content.json` is the package manifest. Raise `release` when the files change. Use `npm run import-pf2e -- --cached`
   to regenerate from the checked-out Foundry revision and cached translations.
 

@@ -24,6 +24,19 @@
   const sc = $derived(list.find((x) => x.id === ui.selected) ?? list.find((x) => x.id === ms.active) ?? list[0]);
   const lost = $derived(sc ? missing(app, sc) : []);
 
+  let switching = $state(false);
+  async function switchDemo(language: 'ru' | 'en') {
+    switching = true;
+    try {
+      const next = await dispatch('vault', 'demo', { language });
+      if (next.vault.demoLanguage === language) ui.selected = next.scenes.active;
+    } catch {
+      alert(t('welcome.fail'));
+    } finally {
+      switching = false;
+    }
+  }
+
   function takeCurrent(part?: Part) {
     if (!sc) return;
     const c = capture(app);
@@ -69,7 +82,13 @@
               {live ? t('welcome.hide') : t('welcome.show')} · {prettyName(path)}
             </button>
           {/each}
-          <button class="btn" onclick={() => dispatch('vault', 'close')}>{t('welcome.exit')}</button>
+          {#if app.vault.demoLanguage}
+            {@const target = app.vault.demoLanguage === 'en' ? 'ru' : 'en'}
+            <button class="btn demo-language" title={t('welcome.demoCopies')} disabled={switching} onclick={() => switchDemo(target)}>
+              {target === 'ru' ? 'Открыть на русском' : 'Open in English'}
+            </button>
+          {/if}
+          <button class="btn" disabled={switching} onclick={() => dispatch('vault', 'close')}>{t('welcome.exit')}</button>
         </div>
       </section>
     {/if}

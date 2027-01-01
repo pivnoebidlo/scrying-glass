@@ -5,6 +5,7 @@
   import { currentSystem } from '../../shared/adventures';
   import { canLinkMember, linkedId, roomCandidate, type RoomCardAction } from '../../shared/lssRoom';
   import RoomWindow from './RoomWindow.svelte';
+  import LabReturn from './LabReturn.svelte';
   import RoomConnect from './RoomConnect.svelte';
   import LssAccount from './LssAccount.svelte';
   import RoomActivity from './RoomActivity.svelte';
@@ -67,7 +68,7 @@
         {#if active.status === 'live'}
           <span class="badge ok">{t('dnd.room.connected')} · {active.members.length}</span>
           <span class="badge" class:sync={active.write}>{t(active.write ? 'dnd.room.syncOn' : 'dnd.room.reading')}</span>
-        {:else if active.status !== 'idle' && !expanded}
+        {:else if active.status !== 'idle' && !expanded && !(active.status === 'waiting' && window.api.lssLabReturn)}
           <span>{t(`dnd.room.${active.status}`)}</span>
         {/if}
         <span class="faint">{expanded ? '▾' : '▸'}</span>
@@ -76,6 +77,7 @@
         {t('dnd.room.import')}
       </button>
       {#if active.status === 'waiting'}
+        {#if window.api.lssLabReturn}<LabReturn />{/if}
         <button class="btn" onclick={() => window.api.lssRoom('cancel')}>{t('dnd.room.cancel')}</button>
       {:else}
         {#if ['idle', 'failed', 'denied', 'storage'].includes(active.status)}
@@ -92,7 +94,7 @@
       {/if}
     </div>
     {#if expanded}
-      {#if active.status !== 'live'}<div class="desc">{t(`dnd.room.${active.status}`)}</div>{/if}
+      {#if active.status !== 'live' && !(active.status === 'waiting' && window.api.lssLabReturn)}<div class="desc">{t(`dnd.room.${active.status}`)}</div>{/if}
       {#if active.status !== 'waiting'}<LssAccount sheets={!!active.write} />{/if}
       {#if active.commandError}<p role="alert">{t('dnd.room.noPermission')}</p>{/if}
       {#if active.status === 'live'}<div class="desc">{t(active.write ? 'dnd.room.healthInfo' : 'dnd.room.localHealth')} {t('dnd.room.localStats')}</div>{/if}

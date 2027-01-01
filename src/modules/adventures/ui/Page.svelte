@@ -9,7 +9,7 @@
   import { t } from '../../../renderer/lib/i18n.svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { dispatch } from '../../../renderer/lib/store.svelte';
-  import { COVER_FILE, currentSystem, isSupplement, shownAdventures, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../../../shared/adventures';
+  import { COVER_FILE, cleanAdventureName, currentSystem, isSupplement, shownAdventures, SUPPLEMENT_KINDS, systemFor, type SupplementKind } from '../../../shared/adventures';
   import Supplement from './Supplement.svelte';
   import { advUi } from './ui.svelte';
   import { allFiles, thumb, vaultUrl, type VaultFolder } from '../../../shared/vault';
@@ -17,13 +17,19 @@
   import { bestiary, connectCards } from '../../bestiary/ui/cards.svelte';
   import { openRepo, repo } from '../../repo/ui/repo.svelte';
   import { themeFits, resolveSheetStyle } from '../../../shared/sheetTheme';
+  import ReadOnlyAdventure from './ReadOnlyAdventure.svelte';
+  import { openSettings } from '../../../renderer/lib/nav';
   import SystemSelect from './SystemSelect.svelte';
 
   let { ms, app }: ModuleProps<'adventures'> = $props();
 
   void connectCards();
   const list = $derived(shownAdventures(ms));
-  const hidden = $derived(ms.list.length - list.length);
+  const missing = $derived((app.vault.systems, ms.list.filter(a => {
+    const id = systemFor(ms, a);
+    return id !== SYSTEMLESS && !systems.some(s => s.id === id);
+  })));
+  const hidden = $derived(ms.list.length - list.length - missing.length);
   const adventures = $derived(list.filter((a) => !isSupplement(ms, a)));
   const supplements = $derived(list.filter((a) => isSupplement(ms, a)));
   // The order the tiles stand in (arrows).
@@ -178,8 +184,9 @@
     }
   });
   const startCreating = (kind: 'adventure' | 'supplement') => ((creating = creating === kind ? null : kind), (newSystem = currentSystem(ms)));
+  const taken = $derived(ms.list.includes(cleanAdventureName(newName)));
   async function create() {
-    if (!newName.trim()) return;
+    if (taken || !newName.trim()) return;
     await dispatch('adventures', 'create', { name: newName.trim(), system: newSystem || currentSystem(ms), ...(creating === 'supplement' ? { supplement: newKind } : {}) });
     newName = '';
     creating = null;
@@ -234,16 +241,20 @@
         <select bind:value={newKind}>{#each SUPPLEMENT_KINDS as k (k)}<option value={k}>{t(`adv.kind.${k}`)}</option>{/each}</select>
       {/if}
       <SystemSelect value={newSystem} onchange={(v) => (newSystem = v)} />
-      <button class="btn primary" type="submit" disabled={!newName.trim()}>{t('adv.create')}</button>
+      <button class="btn primary" type="submit" disabled={taken || !newName.trim()}>{t('adv.create')}</button>
+        {#if taken}<span class="warn small">{t('adv.taken')}</span>{/if}
     </form>
   {/if}
 
-  {#if !list.length}
+  {#if !ms.list.length}
     <p class="faint">{t('adv.page.empty')}</p>
   {/if}
   {#if hidden}
-    <p class="faint small">{t('adv.page.hidden', { count: hidden })}</p>
+    <p class="faint small">{t('adv.page.hidden', { count: hidden })} <button class="link" onclick={() => openSettings('adventures')}>{t('adv.systems')}</button></p>
   {/if}
+  {#each missing as a (a)}
+    <ReadOnlyAdventure name={a} system={systemFor(ms, a)} folder={folderOf(a)} scenes={app.scenes.scenes.filter(s => s.adventure === a)} />
+  {/each}
 
   <div class="adv-grid">
     {#each adventures as a (a)}{@render tile(a)}{/each}

@@ -1,4 +1,4 @@
-import { lssConditions, type RoomDetails } from '../shared/lssRoom';
+import { lssConditions, type RoomDetails, type RoomRules, type CombatCommand, type RoomMember, type SheetAction } from '../../shared/lssRoom';
 
 type Fields = Record<string, unknown>;
 const fields = (x: unknown): Fields => x && typeof x === 'object' && !Array.isArray(x) ? x as Fields : {};
@@ -86,3 +86,71 @@ export function readDetails(raw: unknown): RoomDetails {
     dc: num(spell['saveDC']), spellAttack: bonus(spell['attackBonus']), resources, coins: values(s['coins']),
   };
 }
+
+function snapshot(raw: unknown) {
+  const sheet = fields(raw);
+  const hp = fields(sheet['hp']);
+  const success = hp['deathSuccesses'];
+  const failure = hp['deathFails'];
+  const valid = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 3;
+  return {
+    ...(valid(success) && valid(failure) ? { deathSaves: { success, failure } } : {}),
+    current: num(hp['current']), max: num(hp['max']), temp: num(hp['temp']),
+    ac: num(sheet['ac']), level: num(sheet['level']), details: readDetails(sheet),
+  };
+}
+
+// Compare only the fields used for this step. Earlier steps may already have advanced the sheet revision.
+export function restExpectation(member: RoomMember, command: CombatCommand) {
+  const d = member.details;
+  if (typeof command === 'number' || command.type === 'hp.current.reset')
+    return JSON.stringify([member.current, member.max, member.level, d?.hitDice, d?.hitDie, d?.modifiers?.['con'], d?.scores['con']]);
+  if (command.type === 'hp.temp.set') return JSON.stringify([member.temp]);
+  if (command.type === 'exhaustion.adjust') return JSON.stringify([d?.exhaustion]);
+  if (command.type === 'resource.current.reset') return JSON.stringify([d?.resources.find(r => r.id === command.resourceId)]);
+  return '';
+}
+
+function sheetAction(m: RoomMember, command: SheetAction): SheetAction | undefined {
+  const { type } = command;
+  switch (type) {
+    case 'hp.current.reset':
+      if (m.current != null && m.max != null) return { type };
+      break;
+    case 'hp.temp.set':
+      if (Number.isSafeInteger(command.amount) && command.amount >= 0) return { type, amount: command.amount };
+      break;
+    case 'condition.add':
+    case 'condition.remove': {
+      const { condition } = command;
+      if (!lssConditions.includes(condition) || !m.details?.conditions) return;
+      const active = m.details.conditions.find(c => c.id === condition);
+      if (type === 'condition.add' ? !active : active && !active.locked) return { type, condition };
+      break;
+    }
+    case 'exhaustion.adjust': {
+      const level = m.details?.exhaustion;
+      const { delta } = command;
+      if (level != null && (delta === 1 || delta === -1) && level + delta >= 0 && level + delta <= 6) return { type, delta };
+      break;
+    }
+    case 'spell.charge.spend': {
+      const { spellId } = command;
+      if (typeof spellId !== 'string' || !spellId.trim() || spellId.length > 128) return;
+      const charge = m.details?.charges?.find(row => row.id === spellId);
+      if (charge && charge.current >= 1) return { type, spellId };
+      break;
+    }
+    case 'resource.current.reset':
+    case 'resource.current.adjust': {
+      const { resourceId } = command;
+      if (typeof resourceId !== 'string' || !resourceId.trim() || resourceId.length > 128) return;
+      const row = m.details?.resources.find(r => r.id === resourceId);
+      if (!row) return;
+      if (type === 'resource.current.reset') return row.max != null ? { type, resourceId } : undefined;
+      if (command.delta === 1 || command.delta === -1) return { type, resourceId, delta: command.delta };
+    }
+  }
+}
+
+export const roomRules: RoomRules = { snapshot, sheetAction, restExpectation };

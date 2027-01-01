@@ -44,7 +44,7 @@ const tool = (id: string, icon: ToolDef['icon'], key: string, page: Component): 
   page,
 });
 
-export const dnd5eUi: SystemUi = {
+export const ui: SystemUi = {
   family: 'dnd5e',
   view: (_system, stats) => (isCharacter(stats) ? CharacterSheet : StatBlock) as StatsView,
   editor: (_system, stats) => (isCharacter(stats) ? CharacterEditor : Editor) as StatsEditor,

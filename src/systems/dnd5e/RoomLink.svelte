@@ -4,6 +4,7 @@
   import { store } from '../../renderer/lib/store.svelte';
   import type { Card } from '../../shared/cards';
   import { linkedId, roomChoices, type RoomCardAction } from '../../shared/lssRoom';
+  import LabReturn from './LabReturn.svelte';
   import RoomConnect from './RoomConnect.svelte';
   import { room } from './roomStore';
 
@@ -46,7 +47,8 @@
 {#if active}
   <div class="room-link">
     {#if active.status === 'waiting'}
-      {#if !id || card.roomPaused}<span role="status">{t('dnd.room.waiting')}</span>{/if}
+        {#if window.api.lssLabReturn}<LabReturn />{/if}
+      {#if !window.api.lssLabReturn && (!id || card.roomPaused)}<span role="status">{t('dnd.room.waiting')}</span>{/if}
       <button class="btn" disabled={busy} onclick={() => connect('cancel')}>{t('dnd.room.cancel')}</button>
     {:else if active.status === 'live'}
       {#if !id}
