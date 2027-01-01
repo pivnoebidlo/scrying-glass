@@ -257,6 +257,16 @@ export class Repo {
   }
 
   // Where to download the current version (or its cover) from; null — no such entry.
+  // Operator-managed objects only. Author uploads use a different namespace.
+  async systemUpdate(build: string) {
+    if (!/^[a-f0-9]{64}$/.test(build)) throw new RepoError(400, 'bad-id');
+    const key = 'system-updates/' + build + '.sgmodule';
+    const meta = await this.store.head(key);
+    if (!meta) return null;
+    if (meta.size > 32 * 1024 * 1024) throw new RepoError(413, 'body');
+    return this.store.get(key);
+  }
+
   link(author: string, id: string, what: 'pack' | 'cover'): string | null {
     const e = this.find(author, id);
     if (!e || e.blocked || (what === 'cover' && !e.cover)) return null;

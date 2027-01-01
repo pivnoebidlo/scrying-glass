@@ -139,6 +139,22 @@ describe('repository service', () => {
   });
   afterAll(() => server.close());
 
+  it('serves rules only from the operator namespace for a full build ID', async () => {
+    const build = 'd'.repeat(64);
+    const url = base + '/api/v1/system-updates/' + build;
+    const key = 'system-updates/' + build + '.sgmodule';
+    expect((await fetch(url)).status).toBe(204);
+    expect((await fetch(url + '0')).status).toBe(404);
+    const bytes = new Uint8Array([0, 1, 255]);
+    await bucket.put(key, bytes);
+    try {
+      const result = await fetch(url);
+      expect(result.status).toBe(200);
+      expect(result.headers.get('cache-control')).toBe('no-store');
+      expect(new Uint8Array(await result.arrayBuffer())).toEqual(bytes);
+    } finally { await bucket.del(key); }
+  });
+
   it('publishes, and a new version replaces the old one; only the current version stays in the bucket', async () => {
     const v1 = await publish(100, me, { cover: 100 });
     expect(v1.body).toMatchObject({ version: 1, size: 100, cover: true, author: me.x, downloads: 0 });

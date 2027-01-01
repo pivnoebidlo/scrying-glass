@@ -18,6 +18,17 @@ presigned links, so the service itself carries no big traffic.
 - **Files** are at `<prefix>packs/<author>/<id>/<version>.sgpack` (and `.jpg` covers). The bucket stays private:
   downloads go by presigned links too.
 
+## Signed rules updates
+
+The read-only route `GET /api/v1/system-updates/<build>` serves an operator-managed object at
+`<prefix>system-updates/<build>.sgmodule` from the existing private bucket. The signing tool prints the object
+key without the bucket prefix. The build identifier is 64 lowercase hexadecimal characters. A missing object
+returns HTTP 204. The server limits packages to 32 MiB and rate limits requests per client address.
+
+Only deploy files signed offline for that exact application build. Keep the private key off the server.
+Author uploads and repository admin actions cannot publish code to this route. The client verifies the
+signature with the public key embedded at build time. See [the maintainer guide](../docs/system-modules.ru.md).
+
 ## Player relay prototype
 
 The relay serves one explicitly shared character and stores advancement requests in SQLite. The player's browser can

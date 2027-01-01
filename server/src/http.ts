@@ -97,6 +97,13 @@ export function handler(repo: Repo, opts: HttpOptions) {
     try {
       if (req.method === 'GET') {
         if (path === '/healthz') return json(res, 200, { ok: true });
+        const build = /^\/api\/v1\/system-updates\/([a-f0-9]{64})$/.exec(path);
+        if (build) {
+          if (limited(clientIp(req))) throw new RepoError(429, 'slow-down');
+          const bytes = await repo.systemUpdate(build[1]!);
+          res.writeHead(bytes ? 200 : 204, { 'cache-control': 'no-store', 'content-type': 'application/octet-stream' });
+          return res.end(bytes ?? undefined);
+        }
         if (path === '/api/v1/catalog') {
           const asked = url.searchParams.get('kinds') ?? '';
           return json(res, 200, repo.catalog(asked === 'all' ? ['system'] : asked.split(',')));
