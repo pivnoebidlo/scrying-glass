@@ -74,6 +74,7 @@ export const dndTracker: TrackerDef = {
     },
     free: false,
     entry: conditionEntry,
+    id: conditionId,
   },
   fields: [
     {

@@ -16,7 +16,8 @@
   import { currentSystem } from '../../../shared/adventures';
   import { systemOf } from '../../../systems';
   import { aboutFight, systemUi, trackerCells } from '../../../systems/ui';
-  import { conditionValue } from '../../../systems/tracker';
+  import ConditionPicker from './ConditionPicker.svelte';
+  import { conditionChoices, conditionValue } from '../../../systems/tracker';
   import { loc } from '../../../shared/syspack';
 
   let { ms, app }: ModuleProps<'initiative'> = $props();
@@ -149,7 +150,7 @@
                       <span>{cond}</span>
                     {/if}
                     {#if v}<button class="step" title={t('init.condMore')} onclick={() => dispatch('initiative', 'setCondition', { id: c.id, from: cond, to: `${v.name} ${v.value + 1}` })}>+</button>{/if}
-                    <button class="off" title={t('init.condOff')} onclick={() => dispatch('initiative', 'toggleCondition', { id: c.id, condition: cond })}><X size={10} /></button>
+                    <button class="off" title={t('init.condOff') + ' · ' + cond} aria-label={t('init.condOff') + ' · ' + cond} onclick={() => dispatch('initiative', 'toggleCondition', { id: c.id, condition: cond })}><X size={10} /></button>
                   </span>
                 {/each}
               {/snippet}
@@ -168,22 +169,12 @@
                   {#if tracker.conditions.list.length}
                     <datalist id="cond-{c.id}">{#each tracker.conditions.list.filter((x) => !c.conditions.includes(x)) as cond (cond)}<option value={cond}></option>{/each}</datalist>
                   {/if}
-                {:else}
-                  <select
-                    class="add-cond"
-                    value=""
-                    aria-label={t('init.addCondition') + ' · ' + c.name}
-                    title={ConditionEditor ? undefined : t('init.addCondition')}
-                    onchange={(e) => {
-                      const v = e.currentTarget.value;
-                      // A condition with a value starts at 1.
-                      if (v) dispatch('initiative', 'toggleCondition', { id: c.id, condition: tracker.conditions.valued?.includes(v) ? `${v} 1` : v });
-                      e.currentTarget.value = '';
-                    }}
-                  >
-                    <option value="">+</option>
-                    {#each tracker.conditions.list.filter((x) => !tracker.concentration?.is(x) && !c.conditions.some((y) => conditionValue(y).name === x)) as cond (cond)}<option value={cond}>{cond}</option>{/each}
-                  </select>
+                {:else if tracker.conditions.list.length}
+                  <ConditionPicker name={c.name} label={tracker.conditions.label}
+                    choices={conditionChoices(tracker, c.conditions).map(({ label, selected, condition }) => ({
+                      label, selected,
+                      toggle: () => dispatch('initiative', 'toggleCondition', { id: c.id, condition }),
+                    }))} />
                 {/if}
               {/snippet}
               {#if ConditionEditor}
@@ -351,7 +342,7 @@
     border: 0;
     border-radius: 999px;
     background: var(--bg-active);
-    font-size: 11px;
+    font-size: 12px;
   }
   .chip button {
     display: inline-flex;
@@ -375,18 +366,14 @@
     cursor: pointer;
   }
   .chip .off {
-    color: var(--text-faint);
+    padding: 3px;
+    color: var(--text-muted);
   }
   .chip .off:hover {
     color: var(--text-normal);
   }
   .add-aspect {
     width: 90px !important;
-    font-size: 12px;
-  }
-  .add-cond {
-    width: 36px;
-    padding: 1px 4px;
     font-size: 12px;
   }
   .c-act {

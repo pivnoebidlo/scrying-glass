@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { Lock, X, ListPlus } from '@lucide/svelte';
+  import ConditionPicker from '../../modules/initiative/ui/ConditionPicker.svelte';
+  import { Lock, X } from '@lucide/svelte';
   import type { Combatant } from '../../modules/initiative/types';
   import { t } from '../../renderer/lib/i18n.svelte';
   import { peekEntry } from '../../renderer/lib/entry/peek.svelte';
@@ -18,10 +19,11 @@
   const can = (type: SheetAction['type']) => !!$room?.write && !!member?.actions?.includes(type);
   const adjust = $derived(level != null && can('exhaustion.adjust'));
   const add = $derived(conditions != null && can('condition.add'));
-  const options = $derived(lssConditions.filter(id => !conditions?.some(item => item.id === id)));
+  const cold = $derived(coldSheet($room, member));
+  const removable = $derived(!!conditions?.some(item => !item.locked) && can('condition.remove'));
   let result = $state<{ id: string; status: HealthResult | 'pending' }>();
   const status = $derived(result?.id === target ? result?.status : undefined);
-  const notice = $derived(conditionNotice($room, c.id, add || adjust, status));
+  const notice = $derived(conditionNotice($room, c.id, add || adjust || removable, status));
   const busy = $derived(status === 'pending' || (!!target && $room?.pending?.includes(target)));
 
   async function send(command: SheetAction) {
@@ -34,34 +36,44 @@
     if (result?.id === id) result = { id, status: next };
   }
 
-  function choose(select: HTMLSelectElement) {
-    const value = select.value;
-    select.value = '';
-    if (value === 'exhaustion' && adjust && level === 0) {
-      void send({ type: 'exhaustion.adjust', delta: 1 });
-    } else {
-      const condition = options.find(id => id === value);
-      if (condition && add) void send({ type: 'condition.add', condition });
-    }
+  function prepare() {
+    if (target && $room?.onDemand?.includes(target)) void window.api.lssSheetWindow(target, 'prepare');
   }
+
+  const menuNotice = $derived(
+    cold ? t('dnd.room.updating') : busy ? t('dnd.room.pending') :
+    notice ? t(`dnd.room.${notice}`) : !member ? t('dnd.room.unavailable') :
+    conditions?.some(item => item.locked) ? t('dnd.room.lockHint') : undefined
+  );
+  const choices = $derived(lssConditions.map(id => {
+    const applied = conditions?.find(item => item.id === id);
+    return {
+      label: t(`dnd.cond.${id}`),
+      selected: !!applied,
+      lock: applied?.locked ? t('dnd.room.lockedCondition') : undefined,
+      disabled: !!busy || (applied ? !can('condition.remove') : !add),
+      toggle: () => send({ type: applied ? 'condition.remove' : 'condition.add', condition: id }),
+    };
+  }));
 </script>
 
 <div class="effects">
-  {#if $room && (!target || (add && options.length) || (adjust && !level))}
-    <span class="combat-icon picker" data-tip={t('init.addCondition') + (target ? ' · LSS' : '')}>
-      <ListPlus size={18} />
-      {#if !target}
-        {@render picker()}
-      {:else}
-        <select disabled={busy} aria-label={t('init.addCondition') + ' · ' + c.name} value="" onchange={e => choose(e.currentTarget)}>
-          <option value="">+</option>
-          {#if add}
-            {#each options as id}<option value={id}>{t(`dnd.cond.${id}`)}</option>{/each}
-          {/if}
-          {#if adjust && !level}<option value="exhaustion">{t('dnd.cond.exhaustion')} 1</option>{/if}
-        </select>
-      {/if}
-    </span>
+  {#if $room && !target}
+    {@render picker()}
+  {:else if target}
+    {#key target}
+      <ConditionPicker name={c.name + ' · LSS'} label={t('dnd.tr.conditions')} {choices} {prepare}
+        notice={menuNotice}>
+        {#if level != null}
+          <div class="exhaustion">
+            {t('dnd.cond.exhaustion')}
+            <button disabled={busy || !adjust || !level} aria-label={t('init.condLess')} onclick={() => send({ type: 'exhaustion.adjust', delta: -1 })}>−</button>
+            {level}
+            <button disabled={busy || !adjust || level >= 6} aria-label={t('init.condMore')} onclick={() => send({ type: 'exhaustion.adjust', delta: 1 })}>+</button>
+          </div>
+        {/if}
+      </ConditionPicker>
+    {/key}
   {/if}
   <CombatEffects {c} {member} {target} />
 </div>
@@ -90,7 +102,7 @@
       <button disabled={busy || !adjust || level >= 6} title={t('init.condMore')} onclick={() => send({ type: 'exhaustion.adjust', delta: 1 })}>+</button>
     </span>
   {/if}
-  {#if notice && !(notice === 'reading' && coldSheet($room, member))}
+  {#if notice && !(notice === 'reading' && cold)}
     <small role="status" title={notice === 'locked' ? t('dnd.room.unavailable') : undefined}>
       {notice === 'reading' ? 'LSS · ' : ''}{t(`dnd.room.${notice}`)}
     </small>
@@ -99,22 +111,24 @@
 
 
 <style>
-  .chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; margin: 1px 2px; padding: 2px 6px; border-radius: 10px; background: var(--bg-active); font-size: 11px; }
+  .chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; margin: 1px 2px; padding: 2px 6px; border-radius: 10px; background: var(--bg-active); font-size: 12px; }
   .remote { background: var(--accent-soft); }
   small { color: var(--text-muted); }
   button { display: inline-flex; align-items: center; background: none; padding: 0 1px; border: 0; color: inherit; font: inherit; cursor: pointer; }
   button:enabled:hover { text-decoration: underline dotted; }
   button:disabled { opacity: .5; cursor: default; }
-  .effects { display: flex; align-items: center; gap: 4px; width: max-content; }
+  .exhaustion { display: flex; align-items: center; gap: 10px; padding: 8px 6px 0; margin-top: 6px; border-top: 1px solid var(--border); }
+  .exhaustion button { justify-content: center; background: var(--bg-active); width: 28px; height: 26px; border-radius: var(--radius-s); }
+  .exhaustion button:first-child { margin-left: auto; }
+  .effects { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; margin-bottom: 2px; }
   .effects :global(.combat-icon) {
-    position: relative; display: inline-grid; place-items: center; width: 30px; height: 30px;
+    position: relative; display: inline-grid; place-items: center; width: 28px; height: 30px;
     box-sizing: border-box; padding: 0; border-radius: var(--radius-s); border: 1px solid var(--border);
     color: var(--text-muted); background: var(--bg-primary); cursor: pointer;
   }
-  .picker :global(select) { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   .effects :global(.combat-icon:is(:hover, :focus-within)) { color: var(--accent); border-color: var(--accent); }
   .effects :global(.combat-icon[aria-pressed=true]) { color: var(--on-accent); border-color: var(--accent); background: var(--accent); }
-  .effects :global(.combat-icon:disabled), .picker:has(:disabled) { opacity: .55; cursor: default; }
+  .effects :global(.combat-icon:disabled) { opacity: .55; cursor: default; }
   .effects :global(.combat-icon:is(:hover, :focus-visible, :has(:focus-visible)))::after {
     content: attr(data-tip); position: absolute; bottom: calc(100% + 5px); right: -12px;
     width: max-content; max-width: 210px; white-space: normal; font-size: 12px; line-height: 1.4;

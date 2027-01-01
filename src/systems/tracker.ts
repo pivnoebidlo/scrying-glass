@@ -38,7 +38,7 @@ export interface TrackerDef {
   // Состояния: готовый список (у D&D) или свободный ввод (аспекты Fate).
   // add — the placeholder of the free input ("+ aspect" by default).
   // valued — the conditions that carry a number («Frightened 2»): stored in the same string, − / + change it.
-  conditions: { label: string; list: string[]; free: boolean; add?: string; entry?(c: string): string[]; valued?: string[] };
+  conditions: { label: string; list: string[]; free: boolean; add?: string; entry?(c: string): string[]; id?(name: string): string | undefined; valued?: string[] };
   fields: CombatField[];
   // Участник из карточки: всё, кроме имени, стороны и картинки.
   fromCard(combat: CombatStats): Partial<Combatant>;
@@ -48,6 +48,22 @@ export interface TrackerDef {
 export function conditionValue(c: string): { name: string; value: number | null } {
   const m = /^(.*\S)\s+(\d+)$/.exec(c);
   return m ? { name: m[1]!, value: Number(m[2]) } : { name: c, value: null };
+}
+
+// Toggle the exact stored string, including a numeric level or a label
+// saved before a language change. Concentration has its own control.
+export function conditionChoices(tracker: TrackerDef, current: string[]) {
+  const { list, valued, id } = tracker.conditions;
+  const key = (name: string) => id?.(name) ?? name;
+  const active = new Map(current.map(value => {
+    const parsed = conditionValue(value);
+    return [key(valued?.includes(parsed.name) ? parsed.name : value), value];
+  }));
+  return [...new Set(list)].filter(label => !tracker.concentration?.is(label)).map(label => ({
+    label,
+    selected: active.has(key(label)),
+    condition: active.get(key(label)) ?? (valued?.includes(label) ? label + ' 1' : label),
+  }));
 }
 
 // Числа участника из полей (нет значения — по умолчанию системы). Поля применяются по очереди: дорожки стресса
