@@ -1,10 +1,16 @@
 <!-- Вкладка «Карты»: редактор мастера. Туман полупрозрачный, рамкой — то, что видят игроки. -->
 <script lang="ts">
+  import { live as audio } from '../../music/ui/playback.svelte';
+  import { zoneSize } from '../pinZone';
+  import { enteredPin, partyIds, ready, triggerAtPoint } from '../triggers';
+  import { scenesFor } from '../../scenes/types';
+  import { activate } from '../../scenes/apply';
+  import { builtin, loadBuiltin } from '../../sounds/ui/builtin.svelte';
   import { hint } from '../../../shared/hotkeys';
   import { t } from '../../../renderer/lib/i18n.svelte';
   import RoleFolderNames from '../../../renderer/lib/RoleFolderNames.svelte';
   import { untrack } from 'svelte';
-  import { Ruler, Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
+  import { Zap, Ruler, Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { mapDisplay } from '../../../renderer/lib/nav';
   import Slider from '../../../renderer/lib/Slider.svelte';
@@ -133,6 +139,7 @@
   let viewPreview: MapView | null = null;
 
   type Drag =
+    | { kind: 'trigger'; id: string; sx: number; sy: number }
     | { kind: 'pan'; sx: number; sy: number; ox: number; oy: number }
     | { kind: 'brush'; mask?: HTMLCanvasElement; op: Extract<FogOp, { kind: 'brush' }>; lx: number; ly: number }
     | { kind: 'rect'; mask?: HTMLCanvasElement; mode: 'reveal' | 'hide'; x0: number; y0: number; x1: number; y1: number }
@@ -152,6 +159,13 @@
   const animatedZones = $derived(shownFeatures.filter(field));
   // Метка, которую сейчас тащат: её новое место до отпускания мыши.
   let pinPreview: { id: string; x: number; y: number } | null = null;
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  function clearListener() {
+    clearTimeout(previewTimer);
+    previewTimer = undefined;
+    audio.listener = null;
+  }
+  $effect(() => clearListener);
   let tokenPreview: { id: string; x: number; y: number } | null = null;
   let hoverToken: string | null = null;
   // Сдвиг сетки, пока его тащат.
@@ -174,6 +188,10 @@
   // ---- Загрузка карты ----
   $effect(() => {
     const p = path;
+    tokenPreview = null;
+    clearListener();
+    teleportError = false;
+    triggerError = false;
     img = null;
     zoneId = undefined;
     fog = null;
@@ -295,7 +313,39 @@
       ctx.restore();
     }
     const pv = pinPreview;
-    drawPins(ctx, pv ? pins.map((p) => (p.id === pv.id ? { ...p, x: pv.x, y: pv.y } : p)) : pins, img, xf, {
+    if (ui.tab === 'pins' || ui.tab === 'tokens') {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.setLineDash([6 * dpr(), 4 * dpr()]);
+      ctx.lineWidth = 1.5 * dpr();
+      for (const pin of pins) {
+        if (ui.tool === 'trigger' ? !pin.trigger : ui.tab === 'pins' && ui.pin !== pin.id) continue;
+        const center = pv?.id === pin.id ? pv : pin;
+        for (const zone of [pin.sound, pin.trigger]) {
+          if (ui.tool === 'trigger' && zone === pin.sound) continue;
+          if (!zone) continue;
+          const { box, width, height } = zoneSize(zone);
+          if (!(width > 0 && height > 0) || !Number.isFinite(width + height)) continue;
+          const trigger = 'spent' in zone;
+          ctx.globalAlpha = trigger && zone.spent ? 0.3 : 1;
+          ctx.beginPath();
+          const x = xf.ox + center.x * img.w * xf.s;
+          const y = xf.oy + center.y * img.h * xf.s;
+          const cell = img.w * xf.s / data.grid.cells;
+          if (box) ctx.rect(x - width * cell / 2, y - height * cell / 2, width * cell, height * cell);
+          else ctx.arc(x, y, width * cell / 2, 0, 2 * Math.PI);
+          const portal = trigger && zone.destination;
+          ctx.fillStyle = portal ? 'rgba(95,210,255,0.14)' : trigger ? 'rgba(255,85,80,0.12)' : 'rgba(255,201,97,0.07)';
+          ctx.strokeStyle = portal ? '#69e1ff' : trigger ? '#ff736a' : 'rgba(255,212,125,0.85)';
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    // Keep an arriving token's portrait visible while dragging it off the exit.
+    const markers = ui.tab === 'tokens' ? pins.filter(p => !liveTokens.some(t => t.x === p.x && t.y === p.y)) : pins;
+    drawPins(ctx, pv ? markers.map((p) => (p.id === pv.id ? { ...p, x: pv.x, y: pv.y } : p)) : markers, img, xf, {
       r: PIN_R * dpr(),
       font: `600 ${12 * dpr()}px -apple-system, system-ui, sans-serif`,
       master: { selected: ui.pin },
@@ -419,6 +469,13 @@
     return null;
   }
 
+  function triggerAt(p: { x: number; y: number }) {
+    if (!img || !data) return;
+    const direct = pinAt(p);
+    if (direct) return ready(direct) ? direct : undefined;
+    return triggerAtPoint(pins, toMap(p), data.grid.cells, img.h / img.w);
+  }
+
   // Жетон под точкой canvas (сверху — маленькие, их рисуют последними).
   function tokenAt(p: { x: number; y: number }): TokenView | null {
     if (!img || !data) return null;
@@ -493,6 +550,12 @@
       /* бывает у необычных устройств ввода; рисовать можно и без захвата */
     }
     const p = at(e);
+    if (ui.tool === 'trigger' && !spaceDown && e.button === 0) {
+      const hit = triggerAt(p);
+      drag = hit ? { kind: 'trigger', id: hit.id, sx: p.x, sy: p.y }
+        : { kind: 'pan', sx: p.x, sy: p.y, ox: xf.ox, oy: xf.oy };
+      return;
+    }
     if (localEffects && !spaceDown && (e.button === 0 || e.button === 2)) {
       const m = toMap(p);
       const erase = zoneMode === 'erase' || e.button === 2;
@@ -591,8 +654,12 @@
     if (!drag)
       overPin =
         !spaceDown &&
-        (((ui.tool === 'pin' || ui.tool === 'pan') && !!pinAt(p)) || ((ui.tool === 'token' || ui.tool === 'pan') && !!tokenAt(p)));
+        ((ui.tool === 'trigger' && !!triggerAt(p)) || ((ui.tool === 'pin' || ui.tool === 'pan') && !!pinAt(p)) || ((ui.tool === 'token' || ui.tool === 'pan') && !!tokenAt(p)));
     if (!drag || !img || !fog) return draw();
+    if (drag.kind === 'trigger') {
+      if (Math.hypot(p.x - drag.sx, p.y - drag.sy) <= 5 * dpr()) return;
+      drag = { kind: 'pan', sx: drag.sx, sy: drag.sy, ox: xf.ox, oy: xf.oy };
+    }
     if (drag.kind === 'shiftZone' && data) {
       const { original, start } = drag;
       const m = toMap(p);
@@ -640,6 +707,13 @@
       if (ui.tool !== 'token') return;
       drag = { ...drag, moved: true };
       tokenPreview = { id: drag.id, x: drag.x0 + (p.x - drag.sx) / xf.s / img.w, y: drag.y0 + (p.y - drag.sy) / xf.s / img.h };
+      // Update the local mixer during a drag without persisting every pointer move.
+      if (!previewTimer && path && ms.current === path && pins.some(p => p.sound)) {
+        previewTimer = setTimeout(() => {
+          previewTimer = undefined;
+          if (path && tokenPreview) audio.listener = { path, ...tokenPreview };
+        }, 75);
+      }
     } else if (drag.kind === 'grid' && data) {
       // The offset is a fraction of the pattern's period (for hexes it is longer than a cell along one axis).
       const { px, py } = periodOf(data.grid, img.w);
@@ -655,10 +729,92 @@
     draw();
   }
 
-  async function up() {
+  let firing = $state(false);
+  async function manual(pin: Pin) {
+    if (!path || firing || !ready(pin)) return;
+    triggerError = false;
+    teleportError = false;
+    if (pin.trigger?.destination) await teleport(path, pin, null);
+    else await fire(path, pin, true);
+  }
+  let triggerError = $state(false);
+  let teleportError = $state(false);
+
+  async function teleport(map: string, pin: Pin, id: string | null) {
+    const dest = pin.trigger?.destination;
+    if (!dest || firing) return;
+    firing = true;
+    try {
+      const sound = pin.trigger?.sfx;
+      if (sound) await loadBuiltin();
+      const exit = ms.maps[dest.path]?.pins.find(p => p.id === dest.pinId);
+      if (!known.has(dest.path) || !exit || (id !== null && ms.current !== map)) {
+        teleportError = true;
+        return;
+      }
+      const party = pin.trigger?.wholeParty ? partyIds(tokens) : [];
+      const result = await dispatch('maps', 'teleport', { path: map, id, entrance: pin.id, party });
+      const lead = id ?? party[0];
+      const arrived = result.maps.maps[dest.path]?.tokens.find(t => t.id === lead);
+      if (result.maps.current !== dest.path || (lead && (arrived?.x !== exit.x || arrived.y !== exit.y))) {
+        teleportError = true;
+        return;
+      }
+      ui.selected = dest.path;
+      if (sound && builtin.sfx.includes(sound)) await dispatch('sounds', 'play', { path: sound });
+    } catch (error) {
+      console.error(error);
+      teleportError = true;
+    } finally {
+      firing = false;
+    }
+  }
+
+  async function fire(map: string, pin: Pin, manual = false) {
+    const tr = pin.trigger;
+    if (!tr || !ready(pin) || firing || (!manual && ms.current !== map)) return;
+    firing = true;
+    try {
+      if (tr.sfx) await loadBuiltin();
+      if (!manual && ms.current !== map) return;
+      const scene = tr.scene && scenesFor(app.scenes, app.adventures).find(sc => sc.id === pin.sceneId);
+      if ((tr.scene && !scene) || (tr.sfx && !builtin.sfx.includes(tr.sfx))) {
+        triggerError = true;
+        return;
+      }
+      if (tr.sfx) await dispatch('sounds', 'play', { path: tr.sfx });
+      if (scene) await activate(app, scene);
+      if (!tr.repeat) await dispatch('maps', 'updatePin', { path: map, id: pin.id, changes: { trigger: { ...tr, spent: true } } });
+    } catch (error) {
+      console.error(error);
+      triggerError = true;
+    } finally {
+      firing = false;
+    }
+  }
+
+  function cancelPointer() {
+    if (drag?.kind === 'token') {
+      drag = null;
+      tokenPreview = null;
+      clearListener();
+      return draw();
+    }
+    if (drag?.kind === 'trigger' || drag?.kind === 'tactic' || drag?.kind === 'shiftZone') drag = null;
+    void up();
+  }
+
+  async function up(e?: PointerEvent) {
     const d = drag;
     drag = null;
     if (!d || !path || !img) return draw();
+    if (d.kind === 'trigger') {
+      if (!e || spaceDown || ui.tool !== 'trigger' || e.button !== 0) return;
+      const p = at(e);
+      const hit = triggerAt(p);
+      if (hit?.id === d.id && Math.hypot(p.x - d.sx, p.y - d.sy) <= 5 * dpr()) await manual(hit);
+      return;
+    }
     if (d.kind === 'shiftZone') {
       if (d.original !== d.f) await tactic({ moveField: d.f.id, center: d.f.a });
     } else if (d.kind === 'tactic') {
@@ -685,10 +841,23 @@
       pinPreview = null;
     } else if (d.kind === 'token' && tokenPreview && data) {
       const tv = tokenPreview;
-      const t = data.tokens.find((x) => x.id === tv.id);
+      const map = path;
+      const t = tokens.find((x) => x.id === tv.id);
       const at = data.grid.on && t ? snap(tv.x, tv.y, t.size, data.grid, img) : tv;
-      await dispatch('maps', 'updateToken', { path, id: tv.id, changes: { x: at.x, y: at.y } });
-      tokenPreview = null;
+      const entry = shown && t ? enteredPin(pins, t, at, data.grid.cells, img.h / img.w) : undefined;
+      triggerError = false;
+      teleportError = false;
+      try {
+        if (entry?.trigger?.destination) {
+          await teleport(map, entry, tv.id);
+        } else {
+          await dispatch('maps', 'updateToken', { path, id: tv.id, changes: { x: at.x, y: at.y } });
+        }
+      } finally {
+        tokenPreview = null;
+        clearListener();
+      }
+      if (entry && !entry.trigger?.destination) await fire(map, entry);
     } else if (d.kind === 'grid' && gridPreview) {
       await dispatch('maps', 'setGrid', { path, grid: gridPreview });
       gridPreview = null;
@@ -1188,7 +1357,16 @@
             <List size={14} /> {t('maps.list')}
           </button>
         {:else if ui.tab === 'pins'}
+          <button class="btn manual" class:on={ui.tool === 'trigger'} aria-pressed={ui.tool === 'trigger'}
+            title={t('maps.tool.trigger')} onclick={() => {
+              ui.tool = ui.tool === 'trigger' ? 'pin' : 'trigger';
+              ui.pinList = false;
+              ui.pin = null;
+            }}><Zap size={14} /> {t('maps.manualMode')}</button>
           <div class="sep"></div>
+          {#if ui.tool === 'trigger'}
+            <span class="note">{t('maps.tool.trigger')}</span>
+          {:else}
           <button
             class="btn"
             title={ui.pinShown ? t('maps.newPinsShownHint') : t('maps.newPinsHiddenHint')}
@@ -1196,6 +1374,7 @@
           >
             {#if ui.pinShown}<Eye size={14} /> {t('maps.newToPlayers')}{:else}<EyeOff size={14} /> {t('maps.newOnlyMe')}{/if}
           </button>
+          {/if}
           <div class="sep"></div>
           <button class="btn" class:on={ui.pinList} aria-pressed={ui.pinList} title={t('maps.pinsHint')} onclick={() => (ui.pinList = !ui.pinList)}>
             <List size={14} /> {t('maps.list')}
@@ -1220,16 +1399,18 @@
         onpointerdown={down}
         onpointermove={move}
         onpointerup={up}
-        onpointercancel={() => { if (drag?.kind === 'tactic' || drag?.kind === 'shiftZone') drag = null; up(); }}
+        onpointercancel={cancelPointer}
         onpointerleave={leave}
         onwheel={wheel}
         oncontextmenu={(e) => (ui.tool === 'cover' || localEffects) && e.preventDefault()}
       ></canvas>
       {#if !img || failed}<div class="loading faint">{t(failed ? 'maps.failed' : 'maps.loading')}</div>{/if}
+      {#if teleportError}<button class="btn trigger-error" onclick={() => (teleportError = false)}>{t('maps.teleportFailed')} ×</button>{/if}
+      {#if triggerError}<button class="btn trigger-error" onclick={() => (triggerError = false)}>{t('maps.triggerError')} ×</button>{/if}
       {#if ui.tab === 'tokens' && ui.tokenList}
         <TokenPanel {path} {tokens} {data} onaddcard={addCard} />
       {:else if ui.tab === 'pins' && (pin || ui.pinList)}
-        <PinPanel {path} {pins} {pin} bind:focusTitle onpick={centerOn} onremove={removePin} />
+        <PinPanel onfire={manual} {firing} {known} aspect={img ? img.h / img.w : 0} {path} {pins} {pin} bind:focusTitle onpick={centerOn} onremove={removePin} />
       {/if}
     </div>
   {:else}
@@ -1243,6 +1424,12 @@
 </div>
 
 <style>
+  .trigger-error {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    background: var(--bg-primary);
+  }
   .editor {
     display: flex;
     flex-direction: column;

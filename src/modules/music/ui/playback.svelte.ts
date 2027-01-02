@@ -3,6 +3,7 @@
 export const playback = $state({ time: 0, duration: 0 });
 
 export const live = $state({
+  listener: null as import('../ambienceMix').ListenerPreview | null,
   volume: null as number | null,
   ambienceVolume: null as number | null,
   ambient: {} as Record<string, number>,

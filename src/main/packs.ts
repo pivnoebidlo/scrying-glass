@@ -38,6 +38,33 @@ export interface PackSlices extends FactionSlices<unknown> {
   repo?: PublishedMark;
 }
 
+// Keep links inside the adventure. Imported scenes get fresh ids in the same order.
+// Never mutate live map data when filtering links for export.
+export function relinkPinScenes({ maps, scenes }: PackSlices, imported?: { id: string }[]): PackSlices['maps'] {
+  const ids = new Map<string, string>();
+  scenes.forEach((scene, i) => {
+    if (scene && typeof scene === 'object' && 'id' in scene && typeof scene.id === 'string') {
+      const id = imported ? imported[i]?.id : scene.id;
+      if (id) ids.set(scene.id, id);
+    }
+  });
+  const result = { ...maps };
+  for (const [path, data] of Object.entries(maps)) {
+    if (!data || typeof data !== 'object' || !('pins' in data) || !Array.isArray(data.pins)) continue;
+    const pins = data.pins.map((pin) => {
+      // Never resolve a foreign adventure's gate against the recipient's local maps.
+      const dest = pin?.trigger?.destination;
+      if (dest && !Object.hasOwn(maps, dest.path)) pin = { ...pin, trigger: null };
+      if (!pin?.sceneId) return pin;
+      const { sceneId, ...rest } = pin;
+      const next = ids.get(sceneId);
+      return next ? { ...rest, sceneId: next } : rest;
+    });
+    result[path] = { ...data, pins };
+  }
+  return result;
+}
+
 export interface PackManifest {
   scryingGlass: 'adventure';
   version: 1;

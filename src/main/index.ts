@@ -22,7 +22,7 @@ import { allFiles, dirname, LIBRARY, renamePath, safeFileName, setRoleNames, HID
 import { createSnapshot, listSnapshots, restoreSnapshot, type Reason } from './backups';
 import { factionsOf, factionsSlice, renamedModules, type FactionSlices } from '../shared/oldstate';
 import { publicationFilter } from './publicAdventure';
-import { folderFiles, freeFolder, PACK_EXT, packManifest, readPack, remap, writePack, type LibraryCard, type PackSlices, type Shrink } from './packs';
+import { folderFiles, freeFolder, PACK_EXT, packManifest, readPack, relinkPinScenes, remap, writePack, type LibraryCard, type PackSlices, type Shrink } from './packs';
 import { shrinker } from './shrink';
 import { BACKUP_EXT, backupSizes, placeFiles, readBackup, writeBackup } from './archive';
 import { readEntry, safeEntry } from './zip';
@@ -1368,6 +1368,7 @@ async function buildPack(adventure: string, out: string, opts: { music: boolean;
     repo: state.repo.published[adventure],
   };
   const slices = opts.publication?.clean(rawSlices) ?? rawSlices;
+  slices.maps = relinkPinScenes(slices);
   // Общие карточки, на которые ссылаются заготовки и метки карт приключения.
   const refs = new Set<string>();
   const collect = (v: unknown): void => {
@@ -1749,7 +1750,7 @@ async function importPack(file: string, wanted: string) {
       scenes: [...(s['scenes'] as AnyRec[]), ...scenes],
       ...(sl.tray ? { trays: { ...(s['trays'] as AnyRec | undefined), [name]: sl.tray } } : {}),
     }));
-    await merge('maps', (s) => ({ ...s, maps: { ...(s['maps'] as AnyRec), ...sl.maps } }));
+    await merge('maps', (s) => ({ ...s, maps: { ...(s['maps'] as AnyRec), ...relinkPinScenes(sl, scenes) } }));
     await merge('initiative', (s) => ({ ...s, encounters: [...(s['encounters'] as AnyRec[]), ...encounters] }));
     await merge('order', (s) => ({ ...s, groups: { ...(s['groups'] as AnyRec), ...sl.order } }));
     await merge('portraits', (s) => ({ ...s, names: { ...(s['names'] as AnyRec), ...sl.names } }));

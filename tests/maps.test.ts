@@ -13,6 +13,17 @@ const act = (s: MapsState, a: string, p?: unknown) => run(maps, s, a, p);
 const pin = (id: string, extra: Partial<MapPin> = {}): MapPin => ({ id, x: 0.5, y: 0.5, title: '', note: '', color: 'red', shown: false, ...extra });
 const token = (id: string, extra: Partial<MapToken> = {}): MapToken => ({ id, x: 0.5, y: 0.5, size: 1, name: 'Гоблин', portrait: null, side: 'enemy', hidden: false, ...extra });
 
+it('привязка сцены не открывает метку, перемещение сохраняет связь', () => {
+  let s = act(S0, 'addPin', { path: P, pin: pin('a') });
+  const update = (changes: Partial<MapPin>) => act(s, 'updatePin', { path: P, id: 'a', changes });
+  s = update({ sceneId: 'inn' });
+  s = update({ x: 0.3 });
+  expect(dataOf(s, P).pins).toEqual([pin('a', { sceneId: 'inn', x: 0.3 })]);
+  expect(s.current).toBeNull();
+  s = update({ sceneId: null });
+  expect(dataOf(s, P).pins).toEqual([pin('a', { sceneId: null, x: 0.3 })]);
+});
+
 describe('карты: метки', () => {
   it('добавить, изменить, удалить', () => {
     let s = act(S0, 'addPin', { path: P, pin: pin('a') });

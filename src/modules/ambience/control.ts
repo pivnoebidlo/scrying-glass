@@ -15,5 +15,5 @@ export default defineControl({
   icon: Wind,
   order: 20.5,
   screen: OnScreen,
-  screenEmpty: (app) => (ambienceMix(app.music, app.maps).loops.length || inTray(app, 'ambience') ? null : t('empty.none')),
+  screenEmpty: (app) => (ambienceMix(app.music, app.maps, app.initiative).loops.length || inTray(app, 'ambience') ? null : t('empty.none')),
 });

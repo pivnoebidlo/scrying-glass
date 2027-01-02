@@ -16,7 +16,7 @@
 
   let { app }: ModuleProps<'ambience'> = $props();
   const ms = $derived(app.music);
-  const mix = $derived(ambienceMix(ms, app.maps));
+  const mix = $derived(ambienceMix(ms, app.maps, app.initiative));
 
   // A click on a tray chip adds the loop (and turns the ambience on) or takes it away.
   function toggleLoop(path: string) {

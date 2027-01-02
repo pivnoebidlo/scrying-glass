@@ -313,6 +313,25 @@ export function drawPins(ctx: CanvasRenderingContext2D, pins: MapPin[], img: { w
       ctx.fill();
     }
 
+    if (st.master && p.sceneId) {
+      ctx.save();
+      ctx.translate(x + r * 0.78, hy - r * 0.7);
+      ctx.scale(r, r);
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.58, 0, Math.PI * 2);
+      ctx.fillStyle = '#191922';
+      ctx.fill();
+      ctx.lineWidth = 0.1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-0.15, -0.3);
+      ctx.lineTo(0.33, 0);
+      ctx.lineTo(-0.15, 0.3);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.restore();
+    }
+
     if (p.title) {
       ctx.font = st.font;
       ctx.lineWidth = r * 0.45;

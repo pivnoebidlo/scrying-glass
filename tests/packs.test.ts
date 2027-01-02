@@ -2,7 +2,17 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { freeFolder, readPack, remap, renameInText, writePack, type Shrink } from '../src/main/packs';
+import { freeFolder, readPack, relinkPinScenes, remap, renameInText, writePack, type Shrink } from '../src/main/packs';
+
+it('метки сохраняют ссылки внутри приключения и переходят на новые id при импорте', () => {
+  const pins = [{ sceneId: 'inn', shown: false }, { sceneId: 'shared', note: 'секрет' }, { title: 'Порт' }];
+  const pack = { scenes: [{ id: 'port' }, { id: 'inn' }], maps: { city: { pins, grid: 3 }, legacy: {} }, encounters: [], order: {}, names: {} };
+  const expected = (sceneId: string) => ({ city: { pins: [{ sceneId, shown: false }, { note: 'секрет' }, pins[2]], grid: 3 }, legacy: {} });
+  expect(relinkPinScenes(pack)).toEqual(expected('inn'));
+  expect(relinkPinScenes(pack, [{ id: 'new-port' }, { id: 'new-inn' }])).toEqual(expected('new-inn'));
+  expect(pins[0]?.sceneId).toBe('inn');
+  expect(pins[1]?.sceneId).toBe('shared');
+});
 
 let tmp = '';
 afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));

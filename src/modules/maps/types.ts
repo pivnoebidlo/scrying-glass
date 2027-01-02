@@ -1,4 +1,5 @@
 import type { CardRef, CardSide } from '../../shared/cards';
+import type { PinZone } from './pinZone';
 import type { PinIcon } from './icons';
 import type { GridShape } from './grid';
 
@@ -59,6 +60,19 @@ export interface MapPin {
   icon?: PinIcon;
   // Связанные карточки (трактирщик таверны, жрец храма): открываются из метки. Игроки их не видят.
   cards?: CardRef[];
+  // Только мастер запускает сцену отдельной кнопкой.
+  sceneId?: string | null;
+  // Manual scene links never opt into automatic playback.
+  trigger?: PinZone & {
+    repeat: boolean;
+    spent: boolean;
+    sfx: string | null;
+    scene: boolean;
+    wholeParty?: boolean;
+    destination?: { path: string; pinId: string } | null;
+  } | null;
+  // Store height/width so playback works with the editor closed.
+  sound?: PinZone & { path: string; volume: number; aspect: number } | null;
   shown: boolean;
   // The room a generated map's pin stands for: its button lifts the fog there ([x, y, w, h, …], a 'rects' fog op).
   area?: number[];

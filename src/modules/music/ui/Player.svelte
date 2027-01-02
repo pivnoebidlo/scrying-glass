@@ -149,17 +149,22 @@
   });
 
   // ---- Атмосфера: по одному зацикленному звуку на каждый файл ----
+  const targets = new WeakMap<HTMLAudioElement, number>();
   const loops = new Map<string, HTMLAudioElement>();
-  const mix = $derived(ambienceMix(ms, app.maps));
+  const mix = $derived(ambienceMix(ms, app.maps, app.initiative, live.listener));
 
   $effect(() => {
     const items = mix.loops.map((x) => ({ path: x.path, volume: live.ambient[x.path] ?? x.volume }));
     const master = (live.ambienceVolume ?? ms.ambienceVolume) * (mix.playing ? 1 : 0);
     untrack(() => {
       for (const [path, a] of loops) {
-        if (!items.some((x) => x.path === path)) {
-          loops.delete(path);
-          fade(a, () => 0, FADE_MS, () => a.pause());
+        if (!items.some((x) => x.path === path) && targets.has(a)) {
+          // Keep the element until silent so crossing a radius twice can reverse the fade.
+          targets.delete(a);
+          fade(a, () => 0, FADE_MS, () => {
+            a.pause();
+            loops.delete(path);
+          });
         }
       }
       for (const item of items) {
@@ -173,8 +178,10 @@
         }
         const target = item.volume * master;
         const el = a;
+        if (targets.get(el) === target && (target === 0 || !el.paused)) continue;
+        targets.set(el, target);
         if (target > 0 && el.paused) el.play().catch(() => {});
-        fade(el, () => target, 600, () => target === 0 && el.pause());
+        fade(el, () => target, live.listener ? 180 : 600, () => target === 0 && el.pause());
       }
     });
   });

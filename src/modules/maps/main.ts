@@ -52,6 +52,40 @@ const withPins = (s: MapsState): MapsState =>
     ? s
     : { ...s, maps: Object.fromEntries(Object.entries(s.maps).map(([p, d]) => [p, { ...d, pins: d.pins ?? [], tokens: d.tokens ?? [] }])) };
 
+// Place the leader on the exit and fill adjacent spaces outwards. Map coordinates
+// are fractional, so prefer a row (grid cells are measured across the map width).
+function placeParty(moving: MapToken[], exit: MapPin, data: MapData, keep: MapToken[]) {
+  const arrived: MapToken[] = [];
+  const cell = (data.tokenScale ?? 1) / data.grid.cells;
+  const step = Math.max(1, ...moving.map(t => t.size)) * cell;
+  const occupied = [...keep];
+  for (const token of moving) {
+    if (!arrived.length) {
+      arrived.push({ ...token, x: exit.x, y: exit.y });
+      continue;
+    }
+    let spot: MapToken | undefined;
+    const offsets = [0];
+    for (let i = 1; i <= 200 && i * step <= 1; i++) offsets.push(i * step, -i * step);
+    for (const dy of offsets) {
+      const y = exit.y + dy;
+      if (y < 0 || y > 1) continue;
+      for (const dx of offsets) {
+        const x = exit.x + dx;
+        if (x < 0 || x > 1) continue;
+        const overlaps = (t: MapToken) => Math.hypot(x - t.x, y - t.y) + 1e-8 < (token.size + t.size) * cell / 2;
+        if (occupied.some(overlaps) || arrived.some(overlaps)) continue;
+        spot = { ...token, x, y };
+        break;
+      }
+      if (spot) break;
+    }
+    if (!spot) return null;
+    arrived.push(spot);
+  }
+  return arrived;
+}
+
 const initialState: MapsState = { current: null, maps: {}, defaultFog: 'hidden', pinSize: 1 };
 
 export default defineModule({
@@ -173,6 +207,39 @@ export default defineModule({
 
     addTokens(s, { path, tokens }: { path: string; tokens: MapToken[] }) {
       return withMap(s, path, (d) => ({ ...d, tokens: [...d.tokens, ...tokens] }));
+    },
+
+    // A single state change moves the token, spends the entrance and switches the player map.
+    // Arrival is not a drag, so a return gate never fires immediately.
+    teleport(s, { path, id, entrance, party = [] }: {
+      path: string; id: string | null; entrance: string; party?: string[];
+    }) {
+      const from = s.maps[path];
+      const gate = from?.pins.find(p => p.id === entrance);
+      const tr = gate?.trigger;
+      const dest = tr?.destination;
+      // null is a deliberate GM click, including games played entirely with miniatures.
+      const manual = id === null;
+      if ((!manual && s.current !== path) || !from || !tr || tr.spent || tr.scene || !dest) return s;
+      const to = s.maps[dest.path];
+      const exit = to?.pins?.find(p => p.id === dest.pinId);
+      if (!to || !exit || exit === gate || ![exit.x, exit.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return s;
+      const same = path === dest.path;
+      const leader = from.tokens.find(t => t.id === id);
+      if (!manual && !leader) return s;
+      const moving = leader ? [leader] : [];
+      if (tr.wholeParty) moving.push(...from.tokens.filter(t => t !== leader && !t.hidden && party.includes(t.id)));
+      const pins = tr.repeat ? from.pins : from.pins.map(p => p === gate ? { ...p, trigger: { ...tr, spent: true } } : p);
+      const stay = from.tokens.filter(t => !moving.includes(t));
+      const keep = same ? stay : to.tokens.filter(t => !moving.some(m => m.id === t.id || (m.combatant && m.combatant === t.combatant)));
+      // Reject the whole transfer on a conflicting id, never leave half a party behind.
+      if (!same && moving.some(m => to.tokens.some(t => t.id === m.id &&
+        (t.combatant !== m.combatant || (!t.combatant && t.name !== m.name))))) return s;
+      const arrived = placeParty(moving, exit, to, keep);
+      if (!arrived) return s;
+      const maps = { ...s.maps, [path]: { ...from, pins, tokens: stay } };
+      maps[dest.path] = { ...(same ? maps[path]! : to), tokens: [...keep, ...arrived] };
+      return { ...s, maps, current: dest.path, video: dest.path === s.current ? s.video : startVideo(dest.path) };
     },
 
     updateToken(s, { path, id, changes }: { path: string; id: string; changes: Partial<Omit<MapToken, 'id'>> }) {
