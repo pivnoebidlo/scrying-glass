@@ -81,6 +81,7 @@ import { createDraft, listDrafts, readDraft, renameDraft, writeDraft } from './m
 import { assetsDir, forgetMapAssets, listMapAssets, onMapAssetsChanged } from './mapassets';
 import { exportAssetPack, installAssetPack, installedPacks, removeAssetPack } from './assetpacks';
 import { ASSET_PACK_EXT, packFolder } from '../shared/mapassets';
+import { withHistoryStatus } from '../modules/maps/history';
 import { isMapDraft, type MapDraft } from '../modules/tools/mapeditor/edit';
 import { isAboutLink } from '../shared/about';
 import { isEntrySourceUrl } from '../shared/compendium';
@@ -116,8 +117,8 @@ function combatLink(ref: CardRef) {
 let lastTargets = '';
 let displayConditions: Record<string, string[]> = {};
 function windowState(): AppState {
-  if (!Object.keys(displayConditions).length) return state;
-  return { ...state, initiative: { ...state.initiative, displayConditions } };
+  const initiative = Object.keys(displayConditions).length ? { ...state.initiative, displayConditions } : state.initiative;
+  return { ...state, initiative, maps: withHistoryStatus(state.maps) };
 }
 const sheetWindow = new LssSheetWindows(() => {
   const control = getControlWindow();

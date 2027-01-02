@@ -10,19 +10,20 @@
   import { t } from '../../../renderer/lib/i18n.svelte';
   import RoleFolderNames from '../../../renderer/lib/RoleFolderNames.svelte';
   import { untrack } from 'svelte';
-  import { Zap, Ruler, Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Undo2, UsersRound } from '@lucide/svelte';
+  import { Play, Moon, DoorOpen, Zap, Ruler, Flame, Sparkles, Plus, Wind, Leaf, RotateCcw, Orbit, Crosshair, CloudRain, CloudLightning, CloudFog, Sun, Snowflake, Brush, CircleUserRound, Cloud, Eraser, Eye, EyeOff, Grid2x2X, Grid3x3, Hand, Hexagon, House, List, MapPin, MapPinPlus, Maximize, Move, Move3d, ScanEye, Shield, SquareDashed, SquareDashedMousePointer, Swords, Trash2, Redo2, Undo2, UsersRound } from '@lucide/svelte';
   import type { ModuleProps } from '../../../renderer/lib/contrib';
   import { mapDisplay } from '../../../renderer/lib/nav';
   import Slider from '../../../renderer/lib/Slider.svelte';
   import { dispatch } from '../../../renderer/lib/store.svelte';
-  import { POISON_COLOR, boxRatio, rectangleArea, fieldAt, moveField, lengthInCells, field, fields, tacticalTools, squareArea, hit as findFeature, distance, pixel, type Edit, type Feature, type Tactic, type Point } from '../tactics';
-  import { drawTactics } from '../tacticalRender';
+  import { visibilityHint, lightingFeature, lightingTools } from '../play';
+  import { defaultTorch, opacity, POISON_COLOR, boxRatio, rectangleArea, fieldAt, lightingInBox, templatesInBox, templateAt, dragBox, boxCorners, moveSelection, moveField, lengthInCells, field, fields, templates, template, squareArea, hit as findFeature, distance, pixel, type Edit, type Feature, type Tactic, type Point } from '../tactics';
+  import { drawTactics, selectionOutline } from '../tacticalRender';
   import WeatherLayer from './WeatherLayer.svelte';
   import { weatherLayers, weatherOf, WEATHER, MAX_PORTALS, portalKey, type WeatherEffect, type WeatherKind } from '../weather';
   import MapVideo from './MapVideo.svelte';
   import { vaultUrl, isVideo } from '../../../shared/vault';
   import { dataOf } from '../data';
-  import { mapGroups } from '../library';
+  import { mapGroups, mapName } from '../library';
   import {
     applyFogOp, effectMaskCanvas, buildFog, drawMap, drawPins, fitCanvas, fogCanvas, loadImage, pinHead, visibleArea, type LoadedImage, type Xf,
     coverPicture,
@@ -54,20 +55,23 @@
   const PAN: ToolDef = { id: 'pan', icon: Hand };
   // The sections of the top row and the tools of each (the hand in all of them).
   const TABS: { id: Tab; icon: typeof Hand }[] = [
-    { id: 'fog', icon: Cloud },
-    { id: 'view', icon: ScanEye },
-    { id: 'grid', icon: Grid3x3 },
-    { id: 'tactics', icon: Ruler },
+    { id: 'play', icon: Play },
     { id: 'tokens', icon: UsersRound },
+    { id: 'fog', icon: Cloud },
+    { id: 'lighting', icon: Moon },
     { id: 'pins', icon: MapPin },
-    { id: 'covers', icon: House },
+    { id: 'tactics', icon: Ruler },
     { id: 'weather', icon: Sparkles },
+    { id: 'covers', icon: House },
+    { id: 'grid', icon: Grid3x3 },
+    { id: 'view', icon: ScanEye },
   ];
   // Roofs: only on a map that has them (made in the map editor).
   const tabs = $derived(TABS.filter(tb => tb.id !== 'covers' || !!data?.covers?.length));
   const icons = { clear: Sun, rain: CloudRain, snow: Snowflake, mist: CloudFog, storm: CloudLightning, sandstorm: Wind, leaves: Leaf, embers: Flame, fireflies: Sparkles, vortex: Orbit };
   const weather = $derived(weatherOf(data?.weather));
   const features = $derived(data?.tactics?.features ?? []);
+  const tactical = $derived(ui.tab === 'tactics');
   const zones = $derived(features.filter(field));
   const effects = $derived(weatherLayers(weather));
   const portals = $derived(effects.filter(e => e.kind === 'vortex'));
@@ -85,7 +89,7 @@
   function setWeather(kind: WeatherKind, changes?: Partial<WeatherEffect>, portalId?: string) {
     if (path) dispatch('maps', 'editWeather', { path, kind, changes, portalId });
   }
-  function maskOp(op: FogOp | 'undo' | 'clear') {
+  function maskOp(op: FogOp | 'clear') {
     if (path) return dispatch('maps', 'maskEffects', { path, op });
   }
   const maskTools = [
@@ -93,6 +97,8 @@
     { id: 'revealRect', icon: SquareDashedMousePointer }, { id: 'reveal', icon: Eraser },
   ] as const;
   const TAB_TOOLS: Record<Tab, ToolDef[]> = {
+    play: [],
+    lighting: [{ id: 'select', icon: SquareDashedMousePointer }, PAN],
     fog: [
       PAN,
       { id: 'reveal', icon: Brush },
@@ -102,7 +108,7 @@
     ],
     view: [PAN, { id: 'view', icon: Move }],
     grid: [PAN, { id: 'grid', icon: Move3d }],
-    tactics: [PAN, { id: 'drawTactic', icon: Ruler }],
+    tactics: [{ id: 'select', icon: SquareDashedMousePointer }, PAN],
     tokens: [PAN, { id: 'token', icon: CircleUserRound }],
     pins: [PAN, { id: 'pin', icon: MapPinPlus }],
     weather: [PAN],
@@ -110,13 +116,20 @@
   };
   // The tool a section starts with; the fog remembers the last one.
   let fogTool: Tool = 'reveal';
-  const START: Record<Exclude<Tab, 'fog'>, Tool> = { tactics: 'drawTactic', view: 'view', grid: 'pan', tokens: 'token', pins: 'pin', covers: 'cover', weather: 'pan' };
+  const START: Record<Exclude<Tab, 'fog'>, Tool> = { play: 'token', lighting: 'select', tactics: 'drawTactic', view: 'view', grid: 'pan', tokens: 'token', pins: 'pin', covers: 'cover', weather: 'pan' };
 
   function openTab(tab: Tab) {
+    if (passage) cancelPassage();
+    created = null;
     if (ui.tab === 'fog' && ui.tool !== 'pan') fogTool = ui.tool;
+    selection = [];
     ui.tab = tab;
     ui.tool = tab === 'fog' ? fogTool : START[tab];
     if (tab === 'tokens') ui.tokenList = true;
+    if (tab === 'play') {
+      ui.pin = null;
+      ui.follow = false;
+    }
   }
 
   // Метки этой карты; выбранная — та, что открыта в панели.
@@ -139,23 +152,39 @@
   let viewPreview: MapView | null = null;
 
   type Drag =
-    | { kind: 'trigger'; id: string; sx: number; sy: number }
+    | { kind: 'trigger' | 'door'; id: string; sx: number; sy: number }
     | { kind: 'pan'; sx: number; sy: number; ox: number; oy: number }
     | { kind: 'brush'; mask?: HTMLCanvasElement; op: Extract<FogOp, { kind: 'brush' }>; lx: number; ly: number }
     | { kind: 'rect'; mask?: HTMLCanvasElement; mode: 'reveal' | 'hide'; x0: number; y0: number; x1: number; y1: number }
     | { kind: 'view'; sx: number; sy: number; view0: MapView }
     | { kind: 'resize'; handle: Handle; r0: Rect }
     | { kind: 'pin'; id: string; sx: number; sy: number; x0: number; y0: number; moved: boolean }
-    | { kind: 'shiftZone'; start: Point; original: Feature; f: Feature }
-    | { kind: 'tactic'; f: Feature }
+    | { kind: 'box'; start: Point; end: Point; base: string[] }
+    | { kind: 'moveSelection'; start: Point; ids: Set<string>; delta?: Point }
+    | { kind: 'shiftFeature'; start: Point; original: Feature; f: Feature; corner?: Point }
+    | { kind: 'tactic'; f: Feature; start: Point; box?: 'square' | 'rectangle'; invalid?: boolean }
     | { kind: 'grid'; sx: number; sy: number; ox: number; oy: number }
     | { kind: 'token'; id: string; sx: number; sy: number; x0: number; y0: number; moved: boolean };
   let drag = $state.raw<Drag | null>(null);
+  let outline = $state('');
+  let selection = $state.raw<string[]>([]);
   let zoneId = $state<string>();
   let overZone = $state(false);
   const selectedZone = $derived(localEffects ? zones.find(z => z.id === zoneId) : undefined);
-  const shifted = $derived(drag?.kind === 'shiftZone' ? drag.f : undefined);
-  const shownFeatures = $derived(shifted ? features.map(f => f.id === shifted?.id ? shifted! : f) : features);
+  const shifted = $derived(drag?.kind === 'shiftFeature' ? drag.f : undefined);
+  function inBox(start: Point, end: Point) {
+    return tactical && img ? templatesInBox(features, toMap(start), toMap(end), img)
+      : lightingInBox(features, toMap(start), toMap(end));
+  }
+  const highlight = $derived.by(() => {
+    if (selectedZone) return new Set([selectedZone.id]);
+    if (drag?.kind === 'moveSelection') return drag.ids;
+    if (drag?.kind === 'box') return new Set([...drag.base, ...inBox(drag.start, drag.end)]);
+    return new Set(selection);
+  });
+  const shownFeatures = $derived(drag?.kind === 'moveSelection' && drag.delta
+    ? moveSelection(features, drag.ids, drag.delta, tactical)
+    : shifted ? features.map(f => f.id === shifted?.id ? shifted! : f) : features);
   const animatedZones = $derived(shownFeatures.filter(field));
   // Метка, которую сейчас тащат: её новое место до отпускания мыши.
   let pinPreview: { id: string; x: number; y: number } | null = null;
@@ -193,6 +222,7 @@
     teleportError = false;
     triggerError = false;
     img = null;
+    selection = [];
     zoneId = undefined;
     fog = null;
     drag = null;
@@ -220,6 +250,7 @@
     void weatherBase;
     void mask;
     void selectedZone;
+    void highlight;
     void masking;
     void ui.tab;
     void portals;
@@ -227,6 +258,7 @@
     void data?.grid;
     void data?.covers;
     void data?.pins;
+    void choosingMap;
     void data?.tokenScale;
     void ui.tokenScale;
     void ui.pin;
@@ -263,12 +295,13 @@
       fitted = true;
     }
     const ctx = c.getContext('2d')!;
+    outline = selectionOutline(shownFeatures, highlight, img, xf, dpr());
     const tv = tokenPreview;
     const i = img;
     const { grid } = data;
-    const tactics = shifted ? { ...data.tactics, features: shownFeatures } : data.tactics;
+    const tactics = shownFeatures !== features ? { ...data.tactics, features: shownFeatures } : data.tactics;
     const liveTokens = tv ? tokens.map(t => t.id === tv.id ? { ...t, x: tv.x, y: tv.y } : t) : tokens;
-    const preview = drag?.kind === 'tactic' ? drag.f : undefined;
+    const preview = drag?.kind === 'tactic' && !drag.invalid ? drag.f : undefined;
     drawMap(ctx, img, fog, xf, {
       weatherBase,
       fogAlpha: 0.6,
@@ -280,11 +313,11 @@
         return pic ? [{ img: pic, area: cv.area, alpha: ui.tab === 'covers' ? 1 : 0.8 }] : [];
       }),
       underFog: c => drawTactics(c, i, xf, grid.cells, tactics, liveTokens,
-        () => drawTokens(c, liveTokens, i, xf, {
+        shownTokens => drawTokens(c, shownTokens, i, xf, {
           cell: tokenCell(live(data), i.w),
           onload: draw,
           master: { selected: ui.token, hover: hoverToken, font: `500 ${11 * dpr()}px -apple-system, system-ui, sans-serif` },
-        }), true, localEffects ? 'fields' : ui.tab === 'tactics' ? 'tactics' : undefined, preview, selectedZone?.id),
+        }), undefined, true, localEffects ? 'fields' : lighting ? 'lighting' : playing ? 'play' : undefined, preview, highlight),
     });
     if (masking && mask) {
       ctx.save();
@@ -313,16 +346,17 @@
       ctx.restore();
     }
     const pv = pinPreview;
-    if (ui.tab === 'pins' || ui.tab === 'tokens') {
+    if (ui.tab === 'pins' || ui.tab === 'tokens' || playing) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.setLineDash([6 * dpr(), 4 * dpr()]);
       ctx.lineWidth = 1.5 * dpr();
       for (const pin of pins) {
         if (ui.tool === 'trigger' ? !pin.trigger : ui.tab === 'pins' && ui.pin !== pin.id) continue;
+        if (playing && !ready(pin)) continue;
         const center = pv?.id === pin.id ? pv : pin;
         for (const zone of [pin.sound, pin.trigger]) {
-          if (ui.tool === 'trigger' && zone === pin.sound) continue;
+          if ((playing || ui.tool === 'trigger') && zone === pin.sound) continue;
           if (!zone) continue;
           const { box, width, height } = zoneSize(zone);
           if (!(width > 0 && height > 0) || !Number.isFinite(width + height)) continue;
@@ -344,12 +378,17 @@
       ctx.restore();
     }
     // Keep an arriving token's portrait visible while dragging it off the exit.
-    const markers = ui.tab === 'tokens' ? pins.filter(p => !liveTokens.some(t => t.x === p.x && t.y === p.y)) : pins;
+    const markers = ui.tab === 'tokens' || playing ? pins.filter(p => !liveTokens.some(t => t.x === p.x && t.y === p.y)) : pins;
     drawPins(ctx, pv ? markers.map((p) => (p.id === pv.id ? { ...p, x: pv.x, y: pv.y } : p)) : markers, img, xf, {
       r: PIN_R * dpr(),
       font: `600 ${12 * dpr()}px -apple-system, system-ui, sans-serif`,
       master: { selected: ui.pin },
     });
+
+    if (choosingMap && passage?.entry) {
+      drawPins(ctx, [{ ...passage.entry, id: 'draft', title: '', note: '', icon: 'door', color: 'blue', shown: false }],
+        img, xf, { r: PIN_R * dpr(), font: '12px system-ui', master: { selected: 'draft' } });
+    }
 
     // Что видят игроки: обзор, вписанный в экран с его пропорциями.
     const fr = frame()!;
@@ -363,6 +402,16 @@
     ctx.font = `${12 * dpr()}px -apple-system, system-ui, sans-serif`;
     ctx.fillStyle = ctx.strokeStyle;
     ctx.fillText(shown ? t('maps.playersSee') : t('maps.playersWillSee'), rx + 6 * dpr(), ry - 6 * dpr());
+    if (drag?.kind === 'box') {
+      const { start, end } = drag;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,218,88,0.12)';
+      ctx.strokeStyle = '#ffda58';
+      ctx.setLineDash([6 * dpr(), 4 * dpr()]);
+      ctx.fillRect(start.x, start.y, end.x - start.x, end.y - start.y);
+      ctx.strokeRect(start.x, start.y, end.x - start.x, end.y - start.y);
+      ctx.restore();
+    }
     // The frame tool: handles to resize it.
     if (ui.tool === 'view') {
       const k = 4 * dpr();
@@ -462,11 +511,17 @@
     if (!img) return null;
     const r = PIN_R * dpr();
     for (let i = pins.length - 1; i >= 0; i--) {
+      // A token arriving on a passage obscures the marker. Never click through it.
+      if (playing && tokens.some(t => t.x === pins[i]!.x && t.y === pins[i]!.y)) continue;
       const h = pinHead(pins[i]!, img, xf, r);
       const tip = h.y + r * 1.9;
       if (Math.hypot(p.x - h.x, p.y - h.y) <= r * 1.4 || (Math.abs(p.x - h.x) < r * 0.6 && p.y > h.y && p.y <= tip)) return pins[i]!;
     }
     return null;
+  }
+
+  function doorAt(p: Point) {
+    return img && hasDoors ? findFeature(features, toMap(p), img, 9 * dpr() / xf.s, true) : undefined;
   }
 
   function triggerAt(p: { x: number; y: number }) {
@@ -488,7 +543,28 @@
     return best;
   }
 
-  const modes = [...tacticalTools, 'erase'] as const;
+  const modes = [...templates, 'erase'] as const;
+  const playing = $derived(ui.tab === 'play');
+  const lighting = $derived(ui.tab === 'lighting');
+  const selectedToken = $derived(tokens.find(token => token.id === ui.token));
+  const warning = $derived(data && visibilityHint(data, tokens));
+  const passagePins = $derived(pins.flatMap(p => {
+    const dest = p.trigger?.destination;
+    if (!dest || !ready(p) || !known.has(dest.path)) return [];
+    if (!ms.maps[dest.path]?.pins.some(exit => exit.id === dest.pinId)) return [];
+    return [{ pin: p, name: mapName(dest.path) }];
+  }));
+  const hasDoors = $derived(features.some(f => f.kind === 'door'));
+  function tokenSettings() {
+    if (!selectedToken || selectedToken.side !== 'party') ui.token = tokens.find(token => token.side === 'party' && !token.hidden)?.id ?? null;
+    openTab('tokens');
+  }
+  function toggleTorch(token: TokenView) {
+    if (!path) return;
+    const torch = token.torch ?? defaultTorch;
+    dispatch('maps', 'updateToken', { path, id: token.id, changes: { torch: { ...torch, lit: !torch.lit } } });
+  }
+
   const zoneModes = [...fields, 'erase'] as const;
   let zoneMode = $state<typeof zoneModes[number]>('poison');
   let zoneShape = $state<'circle' | 'square' | 'rectangle'>('circle');
@@ -498,11 +574,21 @@
   const heightCells = $derived(zoneShape === 'rectangle'
     ? Math.min(Math.max(1, Math.floor((data?.grid.cells ?? 30) * (img ? img.h / img.w : 1))), Math.max(1, Math.round(height || 1)))
     : sideCells);
-  const editable = $derived(localEffects ? zones : features.filter(f => !field(f)));
+  const editable = $derived(localEffects ? zones : features.filter(lighting ? lightingFeature : template));
 
-  function removeLast() {
-    const last = editable.at(-1);
-    if (last) tactic({ remove: last.id });
+  function historyStep(direction: 'undo' | 'redo') {
+    if (!path || passage || drag || !ms.history?.[path]?.[direction]) return;
+    focusTitle = false;
+    ui.pin = ui.token = null;
+    selection = [];
+    zoneId = undefined;
+    void dispatch('maps', direction, { path });
+  }
+
+  const lamps = $derived(features.filter(f => f.kind === 'light'));
+  function lampAt(p: Point) {
+    if (!img || (!playing && !(lighting && (ui.tool === 'pan' || mode !== 'erase')))) return;
+    return fieldAt(lamps, toMap(p), img, 14 * dpr() / xf.s, true);
   }
 
   function boxAt(point: Point) {
@@ -511,8 +597,45 @@
     const a = endpoint(center, 'poison');
     return zoneShape === 'rectangle' ? rectangleArea(a, sideCells, heightCells, grid.cells) : squareArea(a, sideCells, grid.cells);
   }
-  const settings = ['night', 'vision', 'share', 'instant'] as const;
-  let mode = $state<typeof modes[number]>('ruler');
+  let templateMode = $state<typeof modes[number]>('ruler');
+  let lightingMode = $state<typeof lightingTools[number]>('wall');
+  const mode = $derived(lighting ? lightingMode : templateMode);
+  const selected = $derived(lighting || tactical ? editable.filter(f => selection.includes(f.id)) : []);
+  const single = $derived(selected.length === 1 ? selected[0] : undefined);
+
+  function selectedBoxIn(ids: Set<string>) {
+    return editable.some(f => ids.has(f.id) && boxRatio(f));
+  }
+
+  function cornerAt(p: Point) {
+    const f = selectedZone ?? single;
+    if (!img || !f || !boxRatio(f) || (localEffects && zoneMode === 'erase')) return;
+    const corners = boxCorners(f, img);
+    const m = pixel(toMap(p), img);
+    const i = corners.findIndex(q => distance(m, pixel(q, img!)) * xf.s <= 9 * dpr());
+    if (i >= 0) return { f, corner: corners[3-i]!, cursor: i === 0 || i === 3 ? 'nwse-resize' : 'nesw-resize' };
+  }
+
+  let cornerCursor = $state<string>();
+  function featureAt(p: Point) {
+    if (img && tactical && (ui.tool !== 'drawTactic' || mode !== 'erase')) {
+      return templateAt(editable, toMap(p), img, 8*dpr()/xf.s, ui.tool !== 'drawTactic');
+    }
+
+    if (!img || !lighting) return;
+    const m = toMap(p), tolerance = 9 * dpr() / xf.s;
+    if (ui.tool === 'drawTactic') {
+      if (mode === 'door') return doorAt(p);
+      if (mode !== 'wall') return;
+      const wall = findFeature(editable.filter(f => f.kind === 'wall'), m, img, tolerance);
+      // Start a connected wall at a joint. The selection tool can grab the ends too.
+      if (wall && [wall.a, wall.b].every(q => distance(pixel(m, img!), pixel(q, img!)) > tolerance)) return wall;
+      return;
+    }
+    return doorAt(p) ?? (ui.tool === 'select' ? fieldAt(lamps, m, img, 14 * dpr() / xf.s, true) : undefined)
+      ?? findFeature(editable.filter(f => f.kind === 'wall'), m, img, tolerance);
+  }
+
   let cloudTint = $state(POISON_COLOR);
   let lightColor = $state('#ffad42');
   function tactic(op: Edit) {
@@ -533,9 +656,15 @@
     return { ...best };
   }
 
+  function deleteSelection() {
+    if (!selected.length || drag) return;
+    tactic({ removeSelection: selected.map(f => f.id), templates: tactical });
+    selection = [];
+  }
+
   function deleteZone() {
     if (!selectedZone) return;
-    if (drag?.kind === 'shiftZone') drag = null;
+    if (drag?.kind === 'shiftFeature') drag = null;
     tactic({ remove: selectedZone.id });
     zoneId = undefined;
   }
@@ -550,6 +679,61 @@
       /* бывает у необычных устройств ввода; рисовать можно и без захвата */
     }
     const p = at(e);
+    if (passage && !spaceDown && e.button === 0) {
+      void placePassage(toMap(p));
+      return;
+    }
+    if (!passage && tactical && !spaceDown && (e.button === 2 || (e.button === 0 && ui.tool === 'drawTactic' && mode === 'erase'))) {
+      const f = templateAt(editable, toMap(p), img, 9*dpr()/xf.s, true);
+      if (f) {
+        selection = selection.filter(id => id !== f.id);
+        tactic({ remove: f.id });
+      }
+      return;
+    }
+    if (!spaceDown && e.button === 0) {
+      const handle = cornerAt(p);
+      if (handle) {
+        drag = { kind: 'shiftFeature', start: toMap(p), original: handle.f, f: handle.f, corner: handle.corner };
+        return draw();
+      }
+      if (lighting || tactical) {
+        const target = featureAt(p);
+        if (target) {
+          const ids = new Set(selection);
+          if (e.shiftKey) {
+            if (!ids.delete(target.id)) ids.add(target.id);
+            selection = [...ids];
+            return;
+          }
+          if (!ids.has(target.id)) {
+            ids.clear();
+            ids.add(target.id);
+          }
+          drag = { kind: 'moveSelection', start: p, ids };
+          return draw();
+        }
+        if (ui.tool === 'select') {
+          drag = { kind: 'box', start: p, end: p, base: e.shiftKey ? selection : [] };
+          return draw();
+        }
+        if (ui.tool === 'pan') selection = [];
+      }
+      const lamp = lampAt(p);
+      if (lamp && !(playing && (tokenAt(p) || doorAt(p) || pinAt(p)))) {
+        drag = { kind: 'shiftFeature', start: toMap(p), original: lamp, f: lamp };
+        return draw();
+      }
+    }
+    if (playing && !spaceDown && e.button === 0 && !tokenAt(p)) {
+      // Only a direct click acts in play mode. Dragging elsewhere pans the map.
+      const pin = pinAt(p);
+      const door = doorAt(p);
+      if (pin && ready(pin)) drag = { kind: 'trigger', id: pin.id, sx: p.x, sy: p.y };
+      else if (door) drag = { kind: 'door', id: door.id, sx: p.x, sy: p.y };
+      else drag = { kind: 'pan', sx: p.x, sy: p.y, ox: xf.ox, oy: xf.oy };
+      return;
+    }
     if (ui.tool === 'trigger' && !spaceDown && e.button === 0) {
       const hit = triggerAt(p);
       drag = hit ? { kind: 'trigger', id: hit.id, sx: p.x, sy: p.y }
@@ -566,7 +750,7 @@
         return;
       }
       if (zone) {
-        drag = { kind: 'shiftZone', start: m, original: zone, f: zone };
+        drag = { kind: 'shiftFeature', start: m, original: zone, f: zone };
         return draw();
       }
     }
@@ -580,7 +764,9 @@
         return;
       }
       const a = endpoint(m, kind);
-      drag = { kind: 'tactic', f: { id: crypto.randomUUID(), kind,
+      const box = localEffects ? (zoneShape === 'circle' ? undefined : zoneShape)
+        : kind === 'square' || kind === 'rectangle' ? kind : undefined;
+      drag = { kind: 'tactic', start: m, box, f: { id: crypto.randomUUID(), kind,
         ...(localEffects && zoneShape !== 'circle' ? boxAt(m) : { a, b: a }),
         ...(kind === 'light' ? { color: lightColor } : kind === 'poison' ? { color: cloudTint } : {}) } };
       draw();
@@ -597,11 +783,20 @@
     }
     const hit = e.button === 0 && !spaceDown && (ui.tool === 'pin' || ui.tool === 'pan') ? pinAt(p) : null;
     const tok = !hit && e.button === 0 && !spaceDown && (ui.tool === 'token' || ui.tool === 'pan') ? tokenAt(p) : null;
-    if (tok) {
-      ui.token = tok.id;
+    if (!hit && !tok && e.button === 0 && !spaceDown && ui.tab === 'pins' && (pin || ui.pinList)) {
       ui.pin = null;
-      ui.tokenList = true;
-      ui.tab = 'tokens';
+      ui.pinList = focusTitle = false;
+      return;
+    }
+    if (tok) {
+      // Changing toolbar height during a drag shifts the canvas under the pointer.
+      if (!playing) {
+        ui.token = tok.id;
+        ui.pin = null;
+        ui.tool = 'token';
+        ui.tokenList = true;
+        ui.tab = 'tokens';
+      }
       drag = { kind: 'token', id: tok.id, sx: p.x, sy: p.y, x0: tok.x, y0: tok.y, moved: false };
     } else if (hit) {
       ui.token = null;
@@ -648,21 +843,46 @@
   function move(e: PointerEvent) {
     const p = at(e);
     pointer = p;
-    overZone = !!(localEffects && img && fieldAt(zones, toMap(p), img, 10 * dpr() / xf.s, true));
+    cornerCursor = cornerAt(p)?.cursor;
+    overZone = !!featureAt(p) || !!lampAt(p) || !!(localEffects && img && fieldAt(zones, toMap(p), img, 10 * dpr() / xf.s, true));
     hoverToken = drag ? null : (tokenAt(p)?.id ?? null);
     if (!drag) hoverHandle = ui.tool === 'view' && !spaceDown ? handleAt(p) : null;
     if (!drag)
       overPin =
         !spaceDown &&
-        ((ui.tool === 'trigger' && !!triggerAt(p)) || ((ui.tool === 'pin' || ui.tool === 'pan') && !!pinAt(p)) || ((ui.tool === 'token' || ui.tool === 'pan') && !!tokenAt(p)));
+        ((playing && (!!doorAt(p) || !!pinAt(p))) || (ui.tool === 'trigger' && !!triggerAt(p)) || ((ui.tool === 'pin' || ui.tool === 'pan') && !!pinAt(p)) || ((ui.tool === 'token' || ui.tool === 'pan') && !!tokenAt(p)));
     if (!drag || !img || !fog) return draw();
-    if (drag.kind === 'trigger') {
+    if (drag.kind === 'trigger' || drag.kind === 'door') {
       if (Math.hypot(p.x - drag.sx, p.y - drag.sy) <= 5 * dpr()) return;
       drag = { kind: 'pan', sx: drag.sx, sy: drag.sy, ox: xf.ox, oy: xf.oy };
     }
-    if (drag.kind === 'shiftZone' && data) {
+    if (drag.kind === 'box') {
+      drag = { ...drag, end: p };
+      return redraw();
+    }
+    if (drag.kind === 'moveSelection') {
+      if (!drag.delta && distance(drag.start, p) < 4 * dpr()) return;
+      const start = toMap(drag.start), end = toMap(p);
+      let x = end.x - start.x, y = end.y - start.y;
+      if (tactical && data?.grid.on && shapeOf(data.grid) === 'square' && selectedBoxIn(drag.ids)) {
+        const step = img.w / data.grid.cells;
+        x = Math.round(x * img.w / step) * step / img.w;
+        y = Math.round(y * img.h / step) * step / img.h;
+      }
+      drag = { ...drag, delta: { x, y } };
+      return redraw();
+    }
+    if (drag.kind === 'shiftFeature' && data) {
       const { original, start } = drag;
       const m = toMap(p);
+      if (drag.corner) {
+        if (drag.f === original && distance(pixel(start, img), pixel(m, img)) * xf.s < 4*dpr()) return;
+        const box = dragBox(drag.corner, m, !!original.square, img, data.grid);
+        if (box) drag = { ...drag, f: { ...original, ...box } };
+        return redraw();
+      }
+      if (original.kind === 'light' && drag.f === original &&
+          distance(pixel(start, img), pixel(m, img)) * xf.s < 4 * dpr()) return;
       let center = { x: original.a.x + m.x - start.x, y: original.a.y + m.y - start.y };
       const grid = data.grid;
       if (boxRatio(original) && grid.on && shapeOf(grid) === 'square') {
@@ -673,8 +893,15 @@
       return redraw();
     }
     if (drag.kind === 'tactic') {
-      const change = boxRatio(drag.f) ? boxAt(toMap(p)) : { b: endpoint(toMap(p), drag.f.kind) };
-      drag = { kind: 'tactic', f: { ...drag.f, ...change } };
+      const m = toMap(p);
+      if (drag.box) {
+        if (distance(pixel(drag.start, img), pixel(m, img)) * xf.s < 4*dpr()) return;
+        const box = dragBox(drag.start, m, drag.box === 'square', img, data!.grid);
+        drag = box ? { ...drag, invalid: false, f: { ...drag.f, ...box } }
+          : { ...drag, invalid: true };
+      } else {
+        drag = { ...drag, f: { ...drag.f, b: endpoint(m, drag.f.kind) } };
+      }
       return draw();
     }
     if (drag.kind === 'pan') {
@@ -729,6 +956,70 @@
     draw();
   }
 
+  // A draft never touches map data until the GM has picked both endpoints.
+  let passage = $state<{ source: string; entry?: Point; bothWays: boolean; wholeParty: boolean } | null>(null);
+  let savingPassage = $state(false);
+  let passageError = $state(false);
+  let created = $state<{ source: string; id: string } | null>(null);
+  const createdPin = $derived(created?.source === path ? pins.find(p => p.id === created?.id) : undefined);
+  const choosingMap = $derived(passage?.entry && path === passage.source);
+
+  function startPassage() {
+    selection = [];
+    if (!path) return;
+    openTab('pins');
+    ui.pinList = ui.follow = false;
+    ui.pin = ui.token = null;
+    passageError = teleportError = false;
+    passage = { source: path, bothWays: true, wholeParty: true };
+  }
+
+  function cancelPassage() {
+    if (passage && known.has(passage.source)) ui.selected = passage.source;
+    passage = null;
+    passageError = false;
+  }
+
+  $effect(() => {
+    if (passage && (!known.has(passage.source) || (!passage.entry && path !== passage.source))) passage = null;
+  });
+
+  async function placePassage(point: Point) {
+    const draft = passage;
+    if (!draft || !path || savingPassage || ![point.x, point.y].every(n => n >= 0 && n <= 1)) return;
+    if (!draft.entry) {
+      if (known.size > 1) draft.entry = point;
+      return;
+    }
+    const source = draft.source;
+    if (source === path) return;
+    const id = crypto.randomUUID();
+    savingPassage = true;
+    passageError = false;
+    try {
+      const result = await dispatch('maps', 'createPassage', {
+        from: { id, path: source, x: draft.entry.x, y: draft.entry.y, title: mapName(path) },
+        to: { id: crypto.randomUUID(), path, ...point,
+          title: draft.bothWays ? mapName(source) : t('maps.passage.arrival') + ' ' + mapName(source) },
+        bothWays: draft.bothWays, wholeParty: draft.wholeParty,
+      });
+      if (draft !== passage) return;
+      if (!result.maps.maps[source]?.pins.some(p => p.id === id)) {
+        passageError = true;
+        return;
+      }
+      passage = null;
+      ui.selected = source;
+      ui.tool = 'trigger';
+      created = { source, id };
+    } catch (error) {
+      console.error(error);
+      passageError = true;
+    } finally {
+      savingPassage = false;
+    }
+  }
+
   let firing = $state(false);
   async function manual(pin: Pin) {
     if (!path || firing || !ready(pin)) return;
@@ -760,6 +1051,7 @@
         teleportError = true;
         return;
       }
+      created = null;
       ui.selected = dest.path;
       if (sound && builtin.sfx.includes(sound)) await dispatch('sounds', 'play', { path: sound });
     } catch (error) {
@@ -800,7 +1092,7 @@
       clearListener();
       return draw();
     }
-    if (drag?.kind === 'trigger' || drag?.kind === 'tactic' || drag?.kind === 'shiftZone') drag = null;
+    if (drag?.kind === 'door' || drag?.kind === 'trigger' || drag?.kind === 'tactic' || drag?.kind === 'box' || drag?.kind === 'moveSelection' || drag?.kind === 'shiftFeature') drag = null;
     void up();
   }
 
@@ -808,22 +1100,41 @@
     const d = drag;
     drag = null;
     if (!d || !path || !img) return draw();
+    if (playing && d.kind === 'token' && e) ui.token = d.id;
+    if (playing && d.kind === 'pan' && e && !spaceDown && e.button === 0 &&
+        Math.hypot(at(e).x - d.sx, at(e).y - d.sy) < 3 * dpr()) ui.token = null;
+    if (d.kind === 'door') {
+      if (e && playing && !spaceDown && doorAt(at(e))?.id === d.id) await tactic({ toggle: d.id });
+      return;
+    }
     if (d.kind === 'trigger') {
-      if (!e || spaceDown || ui.tool !== 'trigger' || e.button !== 0) return;
+      if (!e || spaceDown || (!playing && ui.tool !== 'trigger') || e.button !== 0) return;
       const p = at(e);
-      const hit = triggerAt(p);
+      const hit = playing ? pinAt(p) : triggerAt(p);
       if (hit?.id === d.id && Math.hypot(p.x - d.sx, p.y - d.sy) <= 5 * dpr()) await manual(hit);
       return;
     }
-    if (d.kind === 'shiftZone') {
-      if (d.original !== d.f) await tactic({ moveField: d.f.id, center: d.f.a });
+    if (d.kind === 'box') {
+      selection = distance(d.start, d.end) < 4 * dpr() ? d.base
+        : [...new Set([...d.base, ...inBox(d.start, d.end)])];
+    } else if (d.kind === 'moveSelection') {
+      selection = [...d.ids];
+      if (d.delta) await tactic({ moveSelection: selection, delta: d.delta, templates: tactical });
+    } else if (d.kind === 'shiftFeature') {
+      if (d.corner && d.original !== d.f) await tactic({ resizeBox: d.f.id, box: d.f });
+      else if (d.original === d.f && d.f.kind === 'light' && e) await tactic({ toggleLight: d.f.id });
+      else if (d.original !== d.f) await tactic({ moveField: d.f.id, center: d.f.a });
     } else if (d.kind === 'tactic') {
+      if (d.invalid) return draw();
       const { a, b, kind } = d.f;
-      if (boxRatio(d.f) || distance(pixel(a, img), pixel(b, img)) * xf.s > 4 * dpr()) await tactic({ add: d.f });
-      else if (kind === 'door') {
-        const door = findFeature(features, a, img, 9 * dpr() / xf.s, true);
-        if (door) await tactic({ toggle: door.id });
-      }
+      if (boxRatio(d.f) || distance(pixel(a, img), pixel(b, img)) * xf.s > 4 * dpr()) {
+        await tactic({ add: d.f });
+        if (kind === 'door' || kind === 'wall' || template(d.f)) selection = [d.f.id];
+        if (field(d.f)) zoneId = d.f.id;
+      } else if (tactical) {
+        const hit = templateAt(editable, d.start, img, 8*dpr()/xf.s, true);
+        selection = hit ? [hit.id] : [];
+      } else if (lighting) selection = [];
     } else if (d.kind === 'brush') {
       if (d.mask) await maskOp(d.op);
       else await dispatch('maps', 'addFog', { path, op: d.op });
@@ -881,20 +1192,30 @@
 
   function leave() {
     pointer = null;
+    cornerCursor = undefined;
     overZone = false;
     hoverToken = null;
     draw();
   }
 
   // ---- Клавиатура: пробел — рука, ⌘Z — отменить ----
-  const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
 
   function keydown(e: KeyboardEvent) {
-    if (typing(e)) return;
-    if (e.key === 'Escape' && (drag?.kind === 'tactic' || drag?.kind === 'shiftZone' || selectedZone)) {
+    if (passage && e.key === 'Escape' && !savingPassage) {
+      e.preventDefault();
+      cancelPassage();
+      return;
+    }
+    if (typing(e) || (passage && e.code !== 'Space')) return;
+    if (e.key === 'Escape' && (drag?.kind === 'tactic' || drag?.kind === 'box' || drag?.kind === 'moveSelection' || drag?.kind === 'shiftFeature' || selectedZone || selected.length)) {
       drag = null;
+      selection = [];
       zoneId = undefined;
       draw();
+    } else if (selected.length && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      deleteSelection();
     } else if (localEffects && (e.key === 'Delete' || e.key === 'Backspace')) {
       e.preventDefault();
       deleteZone();
@@ -902,21 +1223,22 @@
       placing = null;
       ui.pin = null;
       ui.token = null;
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && pin && path) {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.tab === 'pins' && pin && path) {
       e.preventDefault();
       removePin(pin);
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.token && path) {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.tab === 'tokens' && ui.token && path) {
       e.preventDefault();
       dispatch('maps', 'removeToken', { path, id: ui.token });
       ui.token = null;
     } else if (e.code === 'Space') {
       e.preventDefault();
       spaceDown = true;
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && path) {
+    } else if ((e.metaKey || e.ctrlKey) && !e.altKey && path) {
+      const z = e.code === 'KeyZ' || e.key.toLowerCase() === 'z';
+      const y = e.ctrlKey && (e.code === 'KeyY' || e.key.toLowerCase() === 'y');
+      if (!z && !y) return;
       e.preventDefault();
-      if (ui.tab === 'tactics' || localEffects) removeLast();
-      else if (ui.tab === 'weather') maskOp('undo');
-      else dispatch('maps', 'undoFog', { path });
+      historyStep(e.shiftKey || y ? 'redo' : 'undo');
     }
   }
 
@@ -1080,9 +1402,11 @@
   }
 
   const cursor = $derived(
-    drag?.kind === 'shiftZone' ? 'grabbing' :
-    localEffects && overZone && !spaceDown && zoneMode !== 'erase' ? 'grab' :
-    (placingVortex || ui.tool === 'drawTactic') && !spaceDown ? 'crosshair' :
+    playing ? (drag ? 'grabbing' : overPin && !spaceDown ? 'pointer' : 'grab') :
+    cornerCursor && (tactical || localEffects) && !spaceDown && (single || selectedZone) ? cornerCursor :
+    drag?.kind === 'shiftFeature' || drag?.kind === 'moveSelection' ? 'grabbing' :
+    overZone && !spaceDown && (lighting || tactical || (localEffects && zoneMode !== 'erase')) ? 'grab' :
+    (passage || placingVortex || ui.tool === 'drawTactic' || ui.tool === 'select') && !spaceDown ? 'crosshair' :
     drag?.kind === 'resize'
       ? HANDLE_CURSOR[drag.handle]
       : hoverHandle && !drag
@@ -1109,53 +1433,196 @@
   {#if path && data}
     <header class="toolbar">
       <div class="tabs-row">
-        <nav class="tabs">
-          {#each tabs as tab (tab.id)}
-            <button class:active={ui.tab === tab.id} onclick={() => openTab(tab.id)}>
-              <tab.icon size={14} /> {t(`maps.tab.${tab.id}`)}
-              {#if tab.id === 'tokens' && data.tokens.length}<span class="count">{data.tokens.length}</span>{/if}
-              {#if tab.id === 'pins' && pins.length}<span class="count">{pins.length}</span>{/if}
-            </button>
-          {/each}
-        </nav>
-        <button class="btn show" class:primary={!shown} onclick={() => dispatch('maps', shown ? 'clear' : 'show', { path })}>
+        <strong class="map-name" title={path}>{mapName(path)}</strong>
+        <span class="map-status" class:live={shown}>
+          {shown ? t('maps.play.live') : t('maps.play.draft')}
+        </span>
+        <div class="spacer"></div>
+        {#if !passage}
+          <div class="seg labeled history">
+            <button title={hint(t('maps.undo'), 'mapUndo')} aria-label={t('maps.undo')}
+              disabled={!ms.history?.[path]?.undo} onclick={() => historyStep('undo')}><Undo2 size={16} />{t('maps.undo')}</button>
+            <button title={hint(t('maps.redo'), 'mapRedo')} aria-label={t('maps.redo')}
+              disabled={!ms.history?.[path]?.redo} onclick={() => historyStep('redo')}><Redo2 size={16} />{t('maps.redo')}</button>
+          </div>
+          <button class="btn show" onclick={startPassage}><DoorOpen size={15} />{t('maps.passage.create')}</button>
+        {/if}
+        <button class="btn show" disabled={!!passage} class:primary={!shown} onclick={() => dispatch('maps', shown ? 'clear' : 'show', { path })}>
           {#if shown}<EyeOff size={14} /> {t('maps.removeFromPlayers')}{:else}<Eye size={14} /> {t('maps.showToPlayers')}{/if}
         </button>
         <!-- As on other things' pages: delete right here (the action asks; the file goes to the app's trash). -->
         <button class="icon-btn" title={t('maps.toTrash')} onclick={() => dispatch('vault', 'trash', { paths: [path] })}><Trash2 size={15} /></button>
       </div>
 
-      <div class="options" class:tactical={ui.tab === 'tactics'} class:weather={ui.tab === 'weather'}>
-        <div class="seg">
-          {#each TAB_TOOLS[ui.tab] as tool (tool.id)}
-            <button class:active={ui.tool === tool.id} disabled={tool.id === 'grid' && !data.grid.on} title={t(`maps.tool.${tool.id}`)} onclick={() => { placing = null; ui.tool = tool.id; }}><tool.icon size={15} /></button>
+      {#if !passage}
+        <nav class="tabs">
+          {#each tabs as tab (tab.id)}
+            <button disabled={savingPassage} class:active={ui.tab === tab.id} onclick={() => openTab(tab.id)}>
+              <tab.icon size={14} /> {t(`maps.tab.${tab.id}`)}
+              {#if tab.id === 'tokens' && data.tokens.length}<span class="count">{data.tokens.length}</span>{/if}
+              {#if tab.id === 'pins' && pins.length}<span class="count">{pins.length}</span>{/if}
+            </button>
           {/each}
+        </nav>
+      {/if}
+      {#if passage}
+        <div class="options passage">
+          <DoorOpen size={16} />
+          {#if known.size < 2}
+            <span>{t('maps.passage.empty')}</span>
+          {:else}
+            {#if !passage.entry}
+              <strong>{t('maps.passage.entrance')}</strong>
+            {:else}
+              <strong>{t(choosingMap ? 'maps.passage.choose' : 'maps.passage.exit')}</strong>
+              <select aria-label={t('maps.passage.choose')} value={choosingMap ? '' : path}
+                onchange={e => { if (e.currentTarget.value) ui.selected = e.currentTarget.value; }}>
+                <option disabled value="">{t('maps.passage.select')}</option>
+                {#each groups as group}
+                  <optgroup label={group.title}>
+                    {#each group.items as file}
+                      {#if file !== passage.source}
+                        <option value={file} title={file}>{mapName(file)}</option>
+                      {/if}
+                    {/each}
+                  </optgroup>
+                {/each}
+              </select>
+            {/if}
+            <label title={t(passage.wholeParty ? 'maps.wholePartyHint' : 'maps.singleHint')}><input type="checkbox" bind:checked={passage.wholeParty} />{t('maps.wholeParty')}</label>
+            <label><input type="checkbox" bind:checked={passage.bothWays} />{t('maps.passage.return')}</label>
+          {/if}
+          <button class="btn" disabled={savingPassage} onclick={cancelPassage}>{t('maps.passage.cancel')}</button>
+          {#if passageError}<strong role="alert">{t('maps.passage.error')}</strong>{/if}
+          {#if path !== passage.source && data.fog.base === 'hidden' && !data.fog.ops.length}
+            <span>{t('maps.passage.fog')}</span>
+          {/if}
         </div>
-
-        {#if ui.tab === 'tactics'}
-          <select aria-label={t('maps.tool.drawTactic')} bind:value={mode} onchange={() => ui.tool = 'drawTactic'}>
-            {#each modes as kind}
-              <option value={kind}>{t(`maps.tactics.${kind}`)}</option>
+      {:else}
+      <div class="options" class:tactical={lighting || ui.tab === 'tactics'} class:weather={ui.tab === 'weather'}>
+        {#if TAB_TOOLS[ui.tab].length}
+          <div class="seg" class:labeled={ui.tab === 'fog' || ui.tab === 'pins' || ui.tab === 'tokens'}>
+            {#each TAB_TOOLS[ui.tab] as tool (tool.id)}
+              <button class:active={ui.tool === tool.id} aria-pressed={ui.tool === tool.id} disabled={tool.id === 'grid' && !data.grid.on}
+                aria-label={t(`maps.tool.${tool.id}`)} title={t(`maps.tool.${tool.id}`)}
+                onclick={() => { placing = null; selection = []; ui.tool = tool.id; }}>
+                <tool.icon size={15} />
+                {#if tool.id === 'pin' || tool.id === 'token' || tool.id === 'hide' || tool.id === 'reveal' || tool.id === 'hideRect' || tool.id === 'revealRect'}
+                  {t(`maps.short.${tool.id}`)}
+                {/if}
+              </button>
             {/each}
-          </select>
-          {#if mode === 'light'}
+          </div>
+        {/if}
+
+        {#if playing}
+          {#if selectedToken}
+            <strong class="map-name">{selectedToken.name}</strong>
+            <button class="btn" class:on={selectedToken.torch?.lit} onclick={() => toggleTorch(selectedToken)}>
+              <Flame size={14} />{t(selectedToken.torch?.lit ? 'maps.torch.off' : 'maps.torch.on')}
+            </button>
+            <button class="btn" onclick={() => openTab('tokens')}>{t('maps.play.token')}</button>
+          {:else}
+            <span class="note">{t(tokens.length ? 'maps.play.drag' : 'maps.play.pan')}</span>
+            {#if hasDoors}<span class="note">{t('maps.play.doors')}</span>{/if}
+            {#if !tokens.length}
+              <button class="btn" onclick={() => openTab('tokens')}><UsersRound size={14} />{t('maps.play.add')}</button>
+            {/if}
+          {/if}
+          {#if passagePins.length === 1}
+            {@const gate = passagePins[0]!}
+            <button class="btn route" disabled={firing} onclick={() => manual(gate.pin)}>
+              <DoorOpen size={14}/>{t('maps.passage.go')} · {gate.name}
+            </button>
+          {:else if passagePins.length > 1}
+            <select aria-label={t('maps.passage.go')} onchange={e => {
+              const gate = passagePins.find(p => p.pin.id === e.currentTarget.value);
+              e.currentTarget.value = '';
+              if (gate) manual(gate.pin);
+            }} disabled={firing}>
+              <option value="">{t('maps.passage.go')}…</option>
+              {#each passagePins as gate}
+                <option value={gate.pin.id}>{gate.name}{gate.pin.title && gate.pin.title !== gate.name ? ' · ' + gate.pin.title : ''}</option>
+              {/each}
+            </select>
+          {/if}
+          {#if pins.some(ready)}
+            <button class="btn" onclick={() => { openTab('pins'); ui.tool = 'trigger'; ui.pinList = false; ui.pin = null; }}>
+              <Zap size={14} />{t('maps.manualMode')}
+            </button>
+          {/if}
+        {:else if lighting || ui.tab === 'tactics'}
+          <div class="seg labeled">
+            {#each (lighting ? lightingTools : modes) as kind}
+              <button class:active={mode === kind && ui.tool === 'drawTactic'} aria-pressed={mode === kind && ui.tool === 'drawTactic'}
+                onclick={() => {
+                  selection = [];
+                  if (kind === 'wall' || kind === 'door' || kind === 'light') lightingMode = kind;
+                  else if (kind === 'erase' && lighting) lightingMode = kind;
+                  else templateMode = kind;
+                  ui.tool = 'drawTactic';
+                }}>{t(`maps.tactics.${kind}`)}</button>
+            {/each}
+          </div>
+          {#if mode === 'light' && ui.tool === 'drawTactic'}
             <input type="color" aria-label={t('maps.tactics.light')} bind:value={lightColor} />
           {/if}
-          {#each settings as key}
-            <label><input type="checkbox" checked={!!data.tactics?.[key]}
-              onchange={e => tactic({ settings: { [key]: e.currentTarget.checked } })} />{t(`maps.tactics.${key}`)}</label>
-            {#if key === 'vision' && data.tactics?.vision}
-              <label>{t('maps.tactics.range')} <input type="number" min="1" max="60" value={data.tactics.range ?? 6}
-                onchange={e => tactic({ settings: { range: e.currentTarget.valueAsNumber || 6 } })} /></label>
+          {#if lighting}
+            {#if selected.length}
+              {#if single?.kind === 'door'}
+                <button class="btn" onclick={() => single && tactic({ toggle: single.id })}>
+                  <DoorOpen size={14}/>{t(single.open ? 'maps.closeDoor' : 'maps.openDoor')}
+                </button>
+              {:else if single?.kind === 'light'}
+                <button class="btn" onclick={() => single && tactic({ toggleLight: single.id })}>
+                  <Flame size={14}/>{t(single.extinguished ? 'maps.lightOn' : 'maps.lightOff')}
+                </button>
+              {/if}
+              <button class="btn" onclick={deleteSelection}><Trash2 size={14}/>
+                {single?.kind === 'door' ? t('maps.deleteDoor') : single?.kind === 'wall' ? t('maps.deleteWall') : t('maps.zone.remove')}
+                {#if selected.length > 1} ({selected.length}){/if}
+              </button>
             {/if}
-          {/each}
-          <button class="btn" disabled={!editable.length} onclick={removeLast}><Undo2 size={14}/>{t('maps.tactics.last')}</button>
-          <button class="btn" onclick={() => tactic('clearTemplates')}>{t('maps.tactics.clear')}</button>
-          <small>{t(mode === 'erase' ? 'maps.tactics.eraseHint' : 'maps.tactics.hint')}
-            {#if data.tactics?.vision && !tokens.some(t => !t.hidden && t.side === 'party')}
-              <strong>{t('maps.tactics.dark')}</strong>
-            {/if}
-          </small>
+            <div class="light-row">
+              <label><input type="checkbox" checked={!!data.tactics?.night}
+                onchange={e => tactic({ settings: { night: e.currentTarget.checked } })} />{t('maps.tactics.night')}</label>
+              {#if data.tactics?.night}
+                <label>{t('maps.tactics.opacity')} <input type="number" min="0" max="100" value={opacity(data.tactics.nightOpacity)}
+                  onchange={e => tactic({ settings: { nightOpacity: opacity(e.currentTarget.valueAsNumber) } })} />%</label>
+              {/if}
+              <label><input type="checkbox" checked={!!data.tactics?.vision}
+                onchange={e => tactic({ settings: { vision: e.currentTarget.checked } })} />{t('maps.tactics.vision')}</label>
+              {#if data.tactics?.vision}
+                <label>{t('maps.tactics.range')} <input type="number" min="1" max="60" value={data.tactics.range ?? 6}
+                  onchange={e => tactic({ settings: { range: e.currentTarget.valueAsNumber || 6 } })} /></label>
+                {#if data.tactics.night}
+                  <label><input type="checkbox" checked={!!data.tactics.requireLight}
+                    onchange={e => tactic({ settings: { requireLight: e.currentTarget.checked } })} />{t('maps.tactics.requireLight')}</label>
+                {/if}
+                <label title={t('maps.tactics.memoryHint')}><input type="checkbox" checked={!!data.tactics.remember}
+                  onchange={e => tactic({ memory: e.currentTarget.checked ? 'enable' : 'disable', id: crypto.randomUUID() })} />{t('maps.tactics.memory')}</label>
+                {#if data.tactics.remember}
+                  <button class="btn" onclick={() => {
+                    if (confirm(t('maps.tactics.forgetQ'))) tactic({ memory: 'reset', id: crypto.randomUUID() });
+                  }}><RotateCcw size={14} />{t('maps.tactics.forget')}</button>
+                {/if}
+              {/if}
+            </div>
+            <small>{t(ui.tool === 'select' ? 'maps.selectHint' : ui.tool === 'pan' ? 'maps.play.lighting' : mode === 'door' ? 'maps.play.door' : mode === 'wall' ? 'maps.play.wall'
+              : mode === 'light' ? 'maps.tactics.lightHint' : 'maps.tactics.eraseHint')}</small>
+          {:else}
+            <button class="btn" disabled={!selected.length} onclick={deleteSelection}><Trash2 size={14}/>{t('maps.zone.remove')}{selected.length > 1 ? ' (' + selected.length + ')' : ''}</button>
+            <button class="btn" disabled={!editable.length} onclick={() => { selection = []; tactic('clearTemplates'); }}>{t('maps.tactics.clear')}</button>
+            <select aria-label={t('maps.tactics.units')} value={data.tactics?.feet ? 'ft' : 'cells'}
+              onchange={e => tactic({ settings: { feet: e.currentTarget.value === 'ft' } })}>
+              <option value="cells">{t('maps.tactics.gridUnits')}</option>
+              <option value="ft">{t('maps.tactics.feetUnits')}</option>
+            </select>
+            <label><input type="checkbox" checked={!!data.tactics?.share}
+              onchange={e => tactic({ settings: { share: e.currentTarget.checked } })} />{t('maps.tactics.share')}</label>
+            <small>{t(ui.tool === 'select' ? 'maps.tactics.selectHint' : ui.tool === 'drawTactic' && mode === 'erase' ? 'maps.tactics.eraseHint'
+              : mode === 'square' || mode === 'rectangle' ? 'maps.tactics.boxHint' : 'maps.tactics.hint')}</small>
+          {/if}
         {:else if ui.tab === 'weather'}
           <div class="seg">
             {#each WEATHER as kind}
@@ -1202,7 +1669,7 @@
                         onchange={e => { height = Math.round(e.currentTarget.valueAsNumber || 1); e.currentTarget.value = String(heightCells); }} />
                     </label>
                   {/if}
-                  <span>{sideCells} × {heightCells}</span>
+                  <span class="note">{t('maps.zone.clickSize', { width: sideCells, height: heightCells })}</span>
                 {/if}
                 {#if zoneMode === 'poison'}
                   <button class="btn" onclick={() => cloudTint = POISON_COLOR}>{t('maps.tactics.venom')}</button>
@@ -1214,7 +1681,6 @@
                 <button class="btn" disabled={selectedZone?.kind !== 'poison'} onclick={() => selectedZone && tactic({ recolorCloud: selectedZone.id, color: cloudTint })}>{t('maps.zone.tint')}</button>
               {/if}
               <button class="btn" disabled={!selectedZone} onclick={deleteZone}><Trash2 size={14}/>{t('maps.zone.remove')}</button>
-              <button class="btn" disabled={!zones.length} onclick={removeLast}><Undo2 size={14}/>{t('maps.tactics.last')}</button>
               <span class="note">{t(zoneMode === 'erase' ? 'maps.tactics.eraseHint' : zoneShape !== 'circle' ? 'maps.zone.place' : 'maps.zone.drag')}
                 {#if zoneMode !== 'erase'}{t('maps.zone.move')}{/if}
               </span>
@@ -1230,7 +1696,6 @@
               {#if ui.tool === 'hide' || ui.tool === 'reveal'}
                 <label class="opt">{t('maps.brushShort')}<span class="slider"><Slider value={ui.brush} min={8} max={160} step={1} oninput={v => ui.brush = v} /></span></label>
               {/if}
-              <button class="icon-btn" title={t('maps.mask.undo')} disabled={!data.effectMask?.length} onclick={() => maskOp('undo')}><Undo2 size={14} /></button>
               <button class="btn" disabled={!data.effectMask?.length} onclick={() => { if (confirm(t('maps.mask.confirm'))) maskOp('clear'); }}>{t('maps.mask.clear')}</button>
               <span class="note">{t('maps.mask.hint')}</span>
             </div>
@@ -1281,9 +1746,6 @@
             <label class="opt" title={t('maps.brush')}><span>{t('maps.brushShort')}</span><span class="slider"><Slider value={ui.brush} min={8} max={160} step={1} oninput={(v) => (ui.brush = v)} /></span></label>
           {/if}
           <div class="sep"></div>
-          <button class="icon-btn" title={hint(t('maps.undo'), 'mapUndo')} disabled={!data.fog.ops.length} onclick={() => dispatch('maps', 'undoFog', { path })}>
-            <Undo2 size={15} />
-          </button>
           <button class="btn" onclick={() => resetFog('revealed')}>{t('maps.revealAll')}</button>
           <button class="btn" onclick={() => resetFog('hidden')}>{t('maps.hideAllBtn')}</button>
         {:else if ui.tab === 'covers'}
@@ -1356,6 +1818,8 @@
           <button class="btn" class:on={ui.tokenList} aria-pressed={ui.tokenList} title={t('maps.tokensHint')} onclick={() => (ui.tokenList = !ui.tokenList)}>
             <List size={14} /> {t('maps.list')}
           </button>
+          <label class="opt"><input type="checkbox" checked={!!data.tactics?.instant}
+            onchange={e => tactic({ settings: { instant: e.currentTarget.checked } })} />{t('maps.tactics.instant')}</label>
         {:else if ui.tab === 'pins'}
           <button class="btn manual" class:on={ui.tool === 'trigger'} aria-pressed={ui.tool === 'trigger'}
             title={t('maps.tool.trigger')} onclick={() => {
@@ -1365,7 +1829,11 @@
             }}><Zap size={14} /> {t('maps.manualMode')}</button>
           <div class="sep"></div>
           {#if ui.tool === 'trigger'}
-            <span class="note">{t('maps.tool.trigger')}</span>
+            {#if createdPin && ready(createdPin)}
+              <span class="note">{t('maps.passage.done')}</span>
+            {:else}
+              <span class="note">{t('maps.tool.trigger')}</span>
+            {/if}
           {:else}
           <button
             class="btn"
@@ -1381,6 +1849,18 @@
           </button>
         {/if}
       </div>
+      {#if warning && (playing || lighting || ui.tab === 'tokens' || ui.tab === 'fog')}
+        <div class="notice" role="status">
+          <EyeOff size={14}/>{t(`maps.play.warn.${warning}`)}
+          {#if warning === 'fog'}
+            {#if ui.tab !== 'fog'}<button class="btn" onclick={() => openTab('fog')}>{t('maps.play.editFog')}</button>{/if}
+          {:else}
+            <button class="btn" title={t('maps.tokenSettingsHint')} onclick={tokenSettings}>{t('maps.tab.tokens')}</button>
+            {#if !lighting}<button class="btn" onclick={() => openTab('lighting')}>{t('maps.tab.lighting')}</button>{/if}
+          {/if}
+        </div>
+      {/if}
+      {/if}
     </header>
 
     <div class="stage">
@@ -1402,8 +1882,14 @@
         onpointercancel={cancelPointer}
         onpointerleave={leave}
         onwheel={wheel}
-        oncontextmenu={(e) => (ui.tool === 'cover' || localEffects) && e.preventDefault()}
+        oncontextmenu={(e) => (ui.tool === 'cover' || localEffects || tactical) && e.preventDefault()}
       ></canvas>
+      {#if img && !failed && outline}
+        <svg class="selection-outline" aria-hidden="true">
+          <path d={outline} stroke="#171324" stroke-width="2.5" />
+          <path d={outline} class="marching" stroke="#fff" stroke-width="1.75" stroke-dasharray="6 5" />
+        </svg>
+      {/if}
       {#if !img || failed}<div class="loading faint">{t(failed ? 'maps.failed' : 'maps.loading')}</div>{/if}
       {#if teleportError}<button class="btn trigger-error" onclick={() => (teleportError = false)}>{t('maps.teleportFailed')} ×</button>{/if}
       {#if triggerError}<button class="btn trigger-error" onclick={() => (triggerError = false)}>{t('maps.triggerError')} ×</button>{/if}
@@ -1438,24 +1924,34 @@
   .toolbar {
     border-bottom: 1px solid var(--border);
   }
+  .spacer { flex: 1; }
+  .map-name { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 32%; }
+  .map-status { font-size: 12px; color: var(--text-muted); }
+  .map-status.live { color: var(--text-normal); }
+  .map-status.live::before { content: ''; display: inline-block; background: #49b98b; margin-right: 5px; width: 7px; height: 7px; border-radius: 50%; }
+  .notice, .light-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
+  .light-row { flex-basis: 100%; }
+  .notice { padding: 5px 12px; background: var(--accent-soft); }
+  .options .route { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
   .tabs-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 12px 0;
   }
   .tabs {
     display: flex;
-    flex: 1;
+    padding: 0 6px;
     gap: 2px;
     min-width: 0;
-    overflow-x: auto;
+    flex-wrap: wrap;
   }
   .tabs button {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 12px 7px;
+    padding: 6px 8px 7px;
     border: 0;
     border-bottom: 2px solid transparent;
     background: none;
@@ -1477,25 +1973,30 @@
     font-size: 11px;
   }
   .show {
-    margin-bottom: 6px;
+    margin-bottom: 2px;
   }
-  /* One row: the sliders give way when it is narrow. */
+  /* Wrap controls instead of clipping the last actions on narrow displays. */
   .options {
     display: flex;
     align-items: center;
-    flex-wrap: nowrap;
-    overflow: hidden;
+    flex-wrap: wrap;
+    max-height: 32vh;
+    overflow-y: auto;
     gap: 6px;
     min-height: 40px;
     padding: 6px 12px;
     border-top: 1px solid var(--border);
     background: var(--bg-secondary);
   }
+  .options select { max-width: 100%; }
+  .options.passage { flex-wrap: wrap; font-size: 13px; gap: 8px 14px; }
+  .passage label { display: flex; gap: 4px; align-items: center; }
+  .passage select { max-width: min(320px, 100%); }
+  .passage strong { color: var(--text-normal); }
   .tactical label { display: flex; align-items: center; gap: 4px; font-size: 12px; }
   .zones input[type=number], .tactical input[type=number] { width: 56px; }
-  .tactical small { flex: 0 0 100%; }
-  .tactical strong { color: #ee9944; }
-  .options.tactical, .options.weather { flex-wrap: wrap; overflow-y: auto; max-height: 32vh; }
+  .tactical small { flex: 0 0 100%; color: var(--text-muted); }
+
   .effect-row { display: flex; flex: 0 0 100%; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
   .effect-row strong { width: 130px; font-size: 12px; }
   .weather .slider { width: 90px; }
@@ -1505,8 +2006,11 @@
     margin: 0 4px;
     background: var(--border);
   }
+  .seg.labeled button { display: flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; font-size: 12px; }
   .seg {
+    max-width: 100%;
     display: flex;
+    flex-wrap: wrap;
     padding: 2px;
     border: 1px solid var(--border);
     border-radius: var(--radius-s);
@@ -1556,8 +2060,7 @@
     flex-basis: 130px;
   }
   .options > .btn,
-  .options > .seg,
-  .options > .icon-btn {
+  .options > .seg {
     flex-shrink: 0;
   }
   .opt input[type='number'] {
@@ -1584,9 +2087,24 @@
     background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--accent);
   }
-  .icon-btn:disabled {
-    opacity: 0.4;
-    cursor: default;
+  .history { background: var(--bg-secondary); }
+  .history button { color: var(--text-normal); }
+  .history button:enabled:hover { background: var(--accent-soft); }
+  .history button:disabled { opacity: 0.55; }
+  .selection-outline {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    fill: none;
+    stroke-linejoin: round;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .marching { animation: march 0.55s linear infinite; }
+  }
+  @keyframes march {
+    to { stroke-dashoffset: -11; }
   }
   .stage {
     position: relative;

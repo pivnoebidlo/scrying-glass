@@ -92,6 +92,11 @@ export type PinColor = keyof typeof PIN_COLORS;
 // Если жетон из боя (combatant), имя, портрет, сторона, ранения и «спрятан» берутся из инициативы, пока участник
 // там есть; свои поля — копия на момент добавления.
 export interface MapToken {
+  // Grid cells. A missing sight range inherits the map's party radius.
+  sightRange?: number | null;
+  darkvision?: number;
+  // Radius in grid cells. Keep settings when the torch is extinguished.
+  torch?: { lit: boolean; radius: number; color: string };
   id: string;
   x: number;
   y: number;
@@ -134,6 +139,7 @@ export interface MapData {
 }
 
 export interface MapsState {
+  history?: Record<string, { undo: boolean; redo: boolean }>;
   video?: import('../../shared/video').Playback;
   // Карта на экране игроков.
   current: string | null;

@@ -18,7 +18,7 @@
 </script>
 
 <!-- drawMap positions this layer and reveals it only once the fog mask is in place. -->
-<video src={vaultUrl(path)} playsinline loop muted preload="auto" use:playback={clock}
+<video crossorigin="anonymous" src={vaultUrl(path)} playsinline loop muted preload="auto" use:playback={clock}
   onloadeddata={e => loaded(e.currentTarget)} onerror={failed}></video>
 
 <style>

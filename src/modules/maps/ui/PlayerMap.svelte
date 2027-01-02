@@ -1,7 +1,9 @@
 <!-- Одна карта на экране игроков: туман непрозрачный, при смене обзора вид плавно переезжает. -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { field, tokenMotion, solid, rayLimit, lengthInCells } from '../tactics';
+  import { Exploration } from '../exploration';
+  import { visionPlan } from '../vision';
+  import { darkness, field, tokenMotion } from '../tactics';
   import { drawTactics } from '../tacticalRender';
   import WeatherLayer from './WeatherLayer.svelte';
   import { weatherLayers, weatherOf } from '../weather';
@@ -11,8 +13,11 @@
   import { drawTokens, tokenCell, type TokenView } from '../tokens';
   import type { MapData, MapView } from '../types';
 
-  let { path, clock, data, tokens = [], pinSize = 1 }: { path: string; clock?: import('../../../shared/video').Playback; data: MapData; tokens?: TokenView[]; pinSize?: number } = $props();
+  let { root, path, clock, data, tokens = [], pinSize = 1 }: { root: string | null; path: string; clock?: import('../../../shared/video').Playback; data: MapData; tokens?: TokenView[]; pinSize?: number } = $props();
 
+  // The keyed layer keeps its old canvas alive during the outgoing fade.
+  // Late resize and image callbacks must not draw the new map's state onto it.
+  const initialPath = untrack(() => path);
   let canvas: HTMLCanvasElement;
   let weatherBase = $state<HTMLImageElement>();
   const zones = $derived(data?.tactics?.features?.filter(field) ?? []);
@@ -33,6 +38,9 @@
     return () => (cancelled = true);
   });
 
+  const visibility = $derived(img && data.tactics?.vision
+    ? visionPlan(data.tactics, tokens, img, data.grid.cells) : null);
+
   // Visibility follows committed positions. A hidden start or destination must
   // never create a visible path through a revealed stretch of the map.
   function visible(t: TokenView) {
@@ -42,14 +50,22 @@
       const y = Math.min(fog.height - 1, Math.floor(t.y * fog.height));
       if (fog.getContext('2d')!.getImageData(x, y, 1, 1).data[3]) return false;
     }
-    const config = data.tactics;
-    if (!config?.vision || t.side === 'party') return true;
-    const walls = config.features?.filter(solid) ?? [];
-    const size = img;
-    return tokens.some(p => !p.hidden && p.side === 'party'
-      && lengthInCells({ a: p, b: t }, size, data.grid.cells) <= (config.range ?? 6)
-      && rayLimit(p, t.x - p.x, t.y - p.y, 1, walls) === 1);
+    return !visibility || t.side === 'party' || visibility.visible(t);
   }
+
+  const memoryId = $derived(data.tactics?.vision && data.tactics.remember ? data.tactics.memoryId : undefined);
+  const surroundings = $derived(JSON.stringify([data.fog, data.covers, data.tactics?.features?.filter(darkness)]));
+  let memory: Exploration | undefined;
+  $effect(() => {
+    const id = memoryId;
+    if (!img || !id) return;
+    memory = new Exploration(JSON.stringify([root, path, img.w, img.h]), id, img, draw);
+    untrack(draw);
+    return () => {
+      memory?.dispose();
+      memory = undefined;
+    };
+  });
 
   let moving: TokenView[] = [];
   let destination: TokenView[] = [];
@@ -82,24 +98,29 @@
   });
 
   function draw() {
-    if (!img || !fog || !shown || !canvas) return;
+    if (path !== initialPath || !img || !fog || !shown || !canvas) return;
     fitCanvas(canvas);
     const ctx = canvas.getContext('2d')!;
     const xf = fitView(shown, img, canvas.width, canvas.height);
     const i = img;
+    const mask = fog;
+    const roofs = shownCovers(data.covers);
+    const covers = roofs.flatMap(cv => {
+      const pic = coverPicture(vaultUrl(cv.image), draw);
+      return pic ? [{ img: pic, area: cv.area, alpha: 1 }] : [];
+    });
     drawMap(ctx, img, fog, xf, {
       weatherBase,
       fogAlpha: 1,
       fogBlur: Math.max(canvas.width, canvas.height) * 0.006,
       grid: data.grid,
       // Roofs not lifted: the players do not see inside.
-      covers: shownCovers(data.covers).flatMap((cv) => {
-        const pic = coverPicture(vaultUrl(cv.image), draw);
-        return pic ? [{ img: pic, area: cv.area, alpha: 1 }] : [];
-      }),
+      covers,
       // Жетоны под туманом: в неоткрытой части их не видно.
-      underFog: (c) => drawTactics(c, i, xf, data.grid.cells, data.tactics, tokens,
-        () => drawTokens(c, moving, i, xf, { cell: tokenCell(data, i.w), onload: draw })),
+      underFog: (c) => drawTactics(c, i, xf, data.grid.cells, data.tactics, moving,
+        shownTokens => drawTokens(c, shownTokens, i, xf, { cell: tokenCell(data, i.w), onload: draw }),
+        memory && memoryId ? (target, fill, key) => memory?.paint(target, xf, fill, key, surroundings,
+          mask, covers.length === roofs.length ? covers : undefined, zones) : undefined),
     });
     // Метки, которые мастер показал, — поверх тумана: место игрокам уже известно.
     const r = Math.min(canvas.width, canvas.height) * 0.016 * pinSize;

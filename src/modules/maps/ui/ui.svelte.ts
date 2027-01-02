@@ -2,14 +2,14 @@
 import type { PinIcon } from '../icons';
 import type { PinColor } from '../types';
 
-export type Tool = 'pan' | 'reveal' | 'hide' | 'revealRect' | 'hideRect' | 'view' | 'pin' | 'trigger' | 'grid' | 'token' | 'cover' | 'drawTactic';
+export type Tool = 'select' | 'pan' | 'reveal' | 'hide' | 'revealRect' | 'hideRect' | 'view' | 'pin' | 'trigger' | 'grid' | 'token' | 'cover' | 'drawTactic';
 // The editor's sections: the top row of the toolbar picks one, the row under it holds its options.
-export type Tab = 'fog' | 'view' | 'grid' | 'tokens' | 'pins' | 'covers' | 'weather' | 'tactics';
+export type Tab = 'play' | 'lighting' | 'fog' | 'view' | 'grid' | 'tokens' | 'pins' | 'covers' | 'weather' | 'tactics';
 
 export const ui = $state({
   selected: null as string | null,
-  tool: 'reveal' as Tool,
-  tab: 'fog' as Tab,
+  tool: 'token' as Tool,
+  tab: 'play' as Tab,
   // «Like mine» held down: players see what the master sees here, following every move and zoom.
   follow: false,
   // Радиус кисти в точках экрана.

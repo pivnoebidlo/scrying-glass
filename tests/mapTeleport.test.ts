@@ -3,7 +3,7 @@ import { partyIds, ready } from '../src/modules/maps/triggers';
 import maps from '../src/modules/maps/main';
 import type { MapsState, MapPin, MapToken } from '../src/modules/maps/types';
 import { remap, relinkPinScenes } from '../src/main/packs';
-import { run } from './helpers';
+import { ctx, run, tree } from './helpers';
 
 const street = 'A/maps/street.webm';
 const cellar = 'A/maps/cellar.jpg';
@@ -94,4 +94,34 @@ it('a group gate takes visible heroes and allies from either a drop or a click',
   }
   const conflict = run(maps, s, 'addTokens', { path: cellar, tokens: [{ ...extras[1], combatant: 'unrelated' }] });
   expect(run(maps, conflict, 'teleport', { path: street, entrance: 'down', id: hero.id, party })).toBe(conflict);
+});
+
+const entrance = { path: 'A/maps/town.png', id: 'town', title: 'Cellar', x: .3, y: .4 };
+const exit = { path: cellar, id: 'cellar', title: 'Town', x: .8, y: .2 };
+const passage = { from: entrance, to: exit, wholeParty: true, bothWays: true };
+const vault = ctx(tree([entrance.path, cellar]));
+
+it('creates both hidden pins atomically and leaves the player screen unchanged until travel', () => {
+  const start = run(maps, maps.initialState, 'show', { path: entrance.path });
+  const a = run(maps, start, 'createPassage', passage, vault);
+  expect(a.current).toBe(entrance.path);
+  expect(a.maps[entrance.path]?.fog).toBe(start.maps[entrance.path]?.fog);
+  expect(a.maps[cellar]?.fog.base).toBe(a.defaultFog);
+  expect(a.maps[entrance.path]?.pins[0]).toMatchObject({
+    shown: false, icon: 'door', trigger: { repeat: true, wholeParty: true, destination: { path: cellar, pinId: exit.id } },
+  });
+  const b = run(maps, a, 'teleport', { path: entrance.path, id: null, entrance: entrance.id });
+  expect(b.current).toBe(cellar);
+  expect(run(maps, b, 'teleport', { path: cellar, id: null, entrance: exit.id }).current).toBe(entrance.path);
+  expect(run(maps, a, 'createPassage', passage, vault)).toBe(a);
+});
+
+it('supports a one-way single-token passage, and rejects incomplete or invalid pairs', () => {
+  const start = maps.initialState;
+  const a = run(maps, start, 'createPassage', { ...passage, wholeParty: false, bothWays: false }, vault);
+  expect(a.maps[cellar]?.pins[0]?.trigger).toBeNull();
+  expect(a.maps[entrance.path]?.pins[0]?.trigger?.wholeParty).toBe(false);
+  for (const to of [{ ...exit, x: NaN }, { ...exit, y: 1.01 }, { ...exit, path: entrance.path }, { ...exit, path: 'gone.png' }]) {
+    expect(run(maps, start, 'createPassage', { ...passage, to }, vault)).toBe(start);
+  }
 });

@@ -127,6 +127,12 @@
         <button class="icon-btn" title={hint(t('app.close'), 'close')} onclick={close}><X size={15} /></button>
       </header>
 
+      {#if destination && target >= 0 && ready(pin)}
+        <button class="btn shown" disabled={firing || running} onclick={() => onfire(pin)}>
+          <DoorOpen size={15} /> {t('maps.passage.go')} · {mapName(destination.path)}
+        </button>
+      {/if}
+
       <div class="scene">
         <label>
           <Clapperboard size={15} /> {t('maps.pinScene')}
@@ -233,7 +239,7 @@
               {t('maps.triggerScene')}
             </label>
           {/if}
-          {#if ready(pin)}
+          {#if ready(pin) && !destination}
             <button class="btn shown" disabled={firing || running} onclick={() => onfire(pin)}><Zap size={14} /> {t('maps.fireNow')}</button>
           {/if}
           {#if tr.spent}

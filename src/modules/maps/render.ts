@@ -12,6 +12,7 @@ export interface LoadedImage {
 export function loadImage(src: string): Promise<LoadedImage> {
   return new Promise((resolve, reject) => {
     const el = new Image();
+    if (src.startsWith('sg-asset:')) el.crossOrigin = 'anonymous';
     el.onload = () => resolve({ el, w: el.naturalWidth, h: el.naturalHeight });
     el.onerror = reject;
     el.src = src;

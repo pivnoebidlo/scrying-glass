@@ -1,3 +1,4 @@
+import { recordEdit, replay } from './history';
 import { editTactics, type Edit } from './tactics';
 // Карты: какая на экране игроков, туман войны, область обзора, сетка.
 import { GRID_SHAPES } from './grid';
@@ -11,10 +12,11 @@ import type { FogOp, Grid, MapCover, MapData, MapPin, MapsState, MapToken, MapVi
 // Туман хранится операциями, но не бесконечно: самые старые сворачивать нечем, поэтому просто ограничиваем.
 const MAX_OPS = 2000;
 
-const withMap = (s: MapsState, path: string, fn: (d: MapData) => MapData): MapsState => ({
-  ...s,
-  maps: { ...s.maps, [path]: fn(dataOf(s, path)) },
-});
+function withMap(s: MapsState, path: string, fn: (d: MapData) => MapData, track = true): MapsState {
+  const before = dataOf(s, path);
+  const after = recordEdit(before, fn(before), track);
+  return after === s.maps[path] ? s : { ...s, maps: { ...s.maps, [path]: after } };
+}
 
 function applyWeather(data: MapData, value: Partial<Weather>): MapData {
   const weather = weatherOf(value);
@@ -86,6 +88,8 @@ function placeParty(moving: MapToken[], exit: MapPin, data: MapData, keep: MapTo
   return arrived;
 }
 
+type PassageEnd = Pick<MapPin, 'id' | 'title' | 'x' | 'y'> & { path: string };
+
 const initialState: MapsState = { current: null, maps: {}, defaultFog: 'hidden', pinSize: 1 };
 
 export default defineModule({
@@ -97,6 +101,9 @@ export default defineModule({
   onTreeChange: prune,
 
   actions: {
+    undo(s, { path }: { path: string }) { return replay(s, path, 'undo'); },
+    redo(s, { path }: { path: string }) { return replay(s, path, 'redo'); },
+
     video(s, command: VideoCommand) {
       return s.video ? { ...s, video: changeVideo(s.video, command) } : s;
     },
@@ -117,7 +124,7 @@ export default defineModule({
         tokens,
         fog: { ...d.fog, ops: [...d.fog.ops, ...ops] },
         ...(covers?.length ? { covers } : {}),
-      }));
+      }), false);
     },
 
     // A roof lifted (the players see inside) or put back, a level underground gone down to or left; no id — all the roofs
@@ -128,7 +135,7 @@ export default defineModule({
     },
 
     show(s, { path, weather }: { path: string; weather?: Weather }) {
-      const next = withMap(s, path, d => weather ? applyWeather(d, weather) : d);
+      const next = withMap(s, path, d => weather ? applyWeather(d, weather) : d, false);
       const video = s.current === path && s.video ? s.video : startVideo(path);
       return { ...next, current: path, video };
     },
@@ -173,7 +180,7 @@ export default defineModule({
     },
 
     setView(s, { path, view }: { path: string; view: MapView }) {
-      return withMap(s, path, (d) => ({ ...d, view: clampView(view) }));
+      return withMap(s, path, (d) => ({ ...d, view: clampView(view) }), false);
     },
 
     setGrid(s, { path, grid }: { path: string; grid: Partial<Grid> }) {
@@ -191,6 +198,30 @@ export default defineModule({
           ...(grid.color !== undefined ? { color: /^#[0-9a-f]{6}$/i.test(grid.color) ? grid.color : (d.grid.color ?? '#000000') } : {}),
         },
       }));
+    },
+
+    // Create both ends together, without showing either map or changing its fog.
+    createPassage(s, { from, to, bothWays, wholeParty }: {
+      from: PassageEnd; to: PassageEnd; bothWays: boolean; wholeParty: boolean;
+    }, ctx) {
+      if (from.path === to.path || from.id === to.id) return s;
+      const files = new Set(ctx.vault.tree ? visualFiles(ctx.vault.tree).map(f => f.path) : []);
+      for (const end of [from, to]) {
+        if (!files.has(end.path) || !end.id || s.maps[end.path]?.pins.some(p => p.id === end.id) ||
+            ![end.x, end.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return s;
+      }
+      function add(end: PassageEnd, other: PassageEnd, linked: boolean): MapData {
+        const d = dataOf(s, end.path);
+        const pin: MapPin = {
+          id: end.id, x: end.x, y: end.y, title: end.title, note: '', icon: 'door', color: 'blue', shown: false,
+          trigger: linked ? {
+            radius: 2, repeat: true, spent: false, wholeParty, scene: false, sfx: null,
+            destination: { path: other.path, pinId: other.id },
+          } : null,
+        };
+        return recordEdit(d, { ...d, pins: [...d.pins, pin] }, false);
+      }
+      return { ...s, maps: { ...s.maps, [from.path]: add(from, to, true), [to.path]: add(to, from, bothWays) } };
     },
 
     addPin(s, { path, pin }: { path: string; pin: MapPin }) {
@@ -239,6 +270,7 @@ export default defineModule({
       if (!arrived) return s;
       const maps = { ...s.maps, [path]: { ...from, pins, tokens: stay } };
       maps[dest.path] = { ...(same ? maps[path]! : to), tokens: [...keep, ...arrived] };
+      for (const p of new Set([path, dest.path])) maps[p] = recordEdit(s.maps[p]!, maps[p]!, false);
       return { ...s, maps, current: dest.path, video: dest.path === s.current ? s.video : startVideo(dest.path) };
     },
 

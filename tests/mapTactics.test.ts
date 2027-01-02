@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import maps from '../src/modules/maps/main';
-import { rectangleArea, boxRatio, darkness, fieldAt, squareArea, cloudColor, editTactics, hit, lengthInCells, rayLimit, sight, solid, tokenMotion, type Feature } from '../src/modules/maps/tactics';
+import { lightingInBox, lightSources, defaultTorch, rectangleArea, boxRatio, darkness, fieldAt, squareArea, cloudColor, editTactics, hit, lengthInCells, rayLimit, sight, solid, tokenMotion, type Feature } from '../src/modules/maps/tactics';
 import { snap, type TokenView } from '../src/modules/maps/tokens';
 import { run } from './helpers';
 
@@ -12,6 +12,79 @@ const token: TokenView = { ...start, id: 'p', side: 'party', turn: false, down: 
   size: 1, hidden: false, name: 'Руна', portrait: null };
 
 describe('map tactics', () => {
+  it('moves an open diagonal door as a rigid segment and leaves neighbouring walls in place', () => {
+    const diagonal = { ...door, open: true, b: { x: .3, y: .65 } };
+    const state = { features: [wall, diagonal] };
+    const result = editTactics(state, { moveSelection: [door.id], delta: { x: -.7, y: .8 } });
+    const moved = result.features![1]!;
+    expect(result.features![0]).toBe(wall);
+    expect(moved.open).toBe(true);
+    expect(moved.b).toEqual({ x: 0, y: 1 });
+    expect(moved.a.x).toBeCloseTo(.2);
+    expect(moved.a.y).toBeCloseTo(.75);
+    expect(editTactics(state, { moveSelection: ['missing'], delta: start })).toEqual(state);
+    expect(editTactics(state, { moveSelection: [door.id], delta: { x: NaN, y: 0 } })).toEqual(state);
+  });
+
+  it('selects complete segments and light centers in either drag direction', () => {
+    const lamp: Feature = { ...door, id: 'l', kind: 'light', b: { x: .95, y: .4 } };
+    const items = [wall, door, lamp, { ...door, id: 'c', kind: 'circle' as const }];
+    const a = { x: .4, y: .3 }, b = { x: .6, y: .7 };
+    expect(lightingInBox(items, a, b)).toEqual(['d', 'l']);
+    expect(lightingInBox(items, b, a)).toEqual(['d', 'l']);
+  });
+
+  it('moves shared joints together, preserves lamp radius and undoes each group action in one step', () => {
+    const path = 'tower.jpg';
+    const lamp: Feature = { ...door, id: 'l', kind: 'light', b: { x: .95, y: .4 } };
+    const circle: Feature = { ...door, id: 'c', kind: 'circle' };
+    const items = [wall, door, lamp, circle];
+    const ids = items.map(f => f.id);
+    let s = maps.initialState;
+    for (const add of items) s = run(maps, s, 'tactics', { path, op: { add } });
+    s = run(maps, s, 'tactics', { path, op: { moveSelection: ids, delta: { x: .3, y: -.3 } } });
+    const moved = s.maps[path]!.tactics!.features!;
+    expect(moved[0]!.b).toEqual({ x: .8, y: .4 });
+    expect(moved[1]!.a).toEqual(moved[0]!.b);
+    expect(moved[2]!.b.x).toBeCloseTo(1.25);
+    expect(moved[3]).toEqual(circle);
+    s = run(maps, s, 'tactics', { path, op: { removeSelection: ids } });
+    expect(s.maps[path]!.tactics!.features).toEqual([circle]);
+    s = run(maps, s, 'undo', { path });
+    expect(s.maps[path]!.tactics!.features).toEqual(moved);
+    s = run(maps, s, 'undo', { path });
+    expect(s.maps[path]!.tactics!.features).toEqual(items);
+  });
+
+  it('moves torchlight with the animated token and keeps its radius in grid cells', () => {
+    const hero = { ...token, torch: { ...defaultTorch, lit: true, color: '#6633cc' } };
+    const midway = tokenMotion([hero], [{ ...hero, x: .75 }])!(.5);
+    const [light] = lightSources([], midway, 20);
+    expect(light!.a).toEqual({ x: .5, y: .5 });
+    expect(light!.color).toBe('#6633cc');
+    expect(lengthInCells(light!, img, 20)).toBeCloseTo(6);
+    expect(lightSources([], [token, { ...hero, hidden: true }, { ...hero, torch: defaultTorch }], 20)).toEqual([]);
+  });
+
+  it('keeps the light size and color when moved, extinguished and relit', () => {
+    const lamp: Feature = { ...door, kind: 'light', id: 'lamp', color: '#abc123' };
+    const moved = editTactics({ features: [wall, lamp] }, { moveField: lamp.id, center: { x: .99, y: .99 } });
+    const off = editTactics(moved, { toggleLight: lamp.id });
+    expect(lightSources(off.features!, [], 20)).toEqual([]);
+    const on = editTactics(off, { toggleLight: lamp.id });
+    const [light] = lightSources(on.features!, [], 20);
+    expect(light!.color).toBe(lamp.color);
+    expect(light!.a).toEqual({ x: .99, y: .99 });
+    expect(lengthInCells(light!, img, 20)).toBeCloseTo(lengthInCells(lamp, img, 20));
+    expect(on.features![0]).toBe(wall);
+  });
+
+  it('limits night opacity and uses the legacy default for invalid input', () => {
+    for (const [value, expected] of [[-1, 0], [50, 50], [125, 100], [NaN, 83]]) {
+      expect(editTactics({}, { settings: { nightOpacity: value } }).nightOpacity).toBe(expected);
+    }
+  });
+
   it('moves a black area without resizing it or changing other features', () => {
     const cloud: Feature = { id: 's', kind: 'poison', color: '#000000', ...squareArea(start, 3, 20) };
     const next = editTactics({ features: [wall, cloud] }, { moveField: 's', center: { x: .99, y: .4 } });
@@ -93,6 +166,23 @@ describe('map tactics', () => {
     expect(editTactics(next, 'undo').features).toEqual([wall]);
     expect(editTactics(next, { add: { ...door, id: 'x', a: { x: NaN, y: 0 } } })).toBe(next);
   });
+  it('temporarily hides exploration and resets only the selected map, keeping fog and sight', () => {
+    const path = 'A/maps/bridge.webm', other = 'A/maps/forest.png';
+    const base = run(maps, maps.initialState, 'show', { path });
+    const party = run(maps, base, 'tactics', { path, op: { settings: { vision: true, range: 8 } } });
+    const both = run(maps, party, 'tactics', { path: other, op: { memory: 'enable', id: 'forest' } });
+    const on = run(maps, both, 'tactics', { path, op: { memory: 'enable', id: 'bridge' } });
+    const off = run(maps, on, 'tactics', { path, op: { memory: 'disable', id: 'ignored' } });
+    expect(off.maps[path]?.tactics).toMatchObject({ remember: false, memoryId: 'bridge' });
+    const again = run(maps, off, 'tactics', { path, op: { memory: 'enable', id: 'unused' } });
+    expect(again).toEqual(on);
+    const reset = run(maps, again, 'tactics', { path, op: { memory: 'reset', id: 'new' } });
+    expect(reset.maps[path]?.tactics).toEqual({ vision: true, range: 8, remember: true, memoryId: 'new' });
+    expect(reset.maps[path]?.fog).toEqual(base.maps[path]?.fog);
+    expect(reset.maps[other]).toEqual(both.maps[other]);
+    expect(reset.video).toEqual(base.video);
+  });
+
   it('preserves playback and manual fog and isolates maps', () => {
     const path = 'adv/maps/bridge.webm';
     const before = run(maps, maps.initialState, 'show', { path });

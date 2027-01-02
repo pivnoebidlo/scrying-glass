@@ -58,6 +58,7 @@ export const HOTKEYS: HotkeyDef[] = [
   { id: 'mapPanMouse', group: 'maps', combo: 'MiddleDrag' },
   { id: 'mapZoom', group: 'maps', combo: 'Wheel' },
   { id: 'mapUndo', group: 'maps', combo: 'Mod+Z' },
+  { id: 'mapRedo', group: 'maps', combo: 'Mod+Shift+Z' },
   { id: 'mapDelete', group: 'maps', combo: 'Delete' },
   // The map editor (Tools → Map editor; MapEditor.svelte checks them through matches()).
   { id: 'mapeditView', group: 'mapedit', combo: 'H' },
